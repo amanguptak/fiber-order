@@ -1,0 +1,303 @@
+package handlers
+
+import (
+	"errors"
+	"log"
+	"time"
+
+	"github.com/amanguptak/fiber-api/dtos"
+	apperrors "github.com/amanguptak/fiber-api/errors"
+	"github.com/amanguptak/fiber-api/helpers"
+	"github.com/amanguptak/fiber-api/models"
+	"github.com/amanguptak/fiber-api/repositories"
+	"github.com/go-playground/validator/v10"
+	"github.com/gofiber/fiber/v2"
+	
+	"golang.org/x/crypto/bcrypt"
+	
+)
+
+type AuthHandler struct {
+	UserRepo  repositories.UserRepository
+	TokenRepo repositories.TokenRepository
+}
+
+func NewAuthHandler(u repositories.UserRepository, t repositories.TokenRepository) *AuthHandler {
+	return &AuthHandler{
+		UserRepo:  u,
+		TokenRepo: t,
+	}
+}
+
+func (h *AuthHandler) Register(c *fiber.Ctx) error {
+	var data dtos.RegisterRequest
+
+	if err := c.BodyParser(&data); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid JSON"})
+	}
+
+	validate := validator.New()
+
+	if err := validate.Struct(data); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
+	}
+
+	password, err := bcrypt.GenerateFromPassword([]byte(data.Password), 12)
+
+	if err != nil {
+		log.Printf("Password hashing error in Register: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "User registration failed",
+		})
+	}
+
+	user := models.User{
+		FirstName: data.FirstName,
+		LastName:  data.LastName,
+		Email:     data.Email,
+		Password:  password,
+	}
+
+	//In Register, the user row is committed before calling
+	// AuthenticateUser. If any part of token generation,
+	// refresh-token persistence, or cookie writing fails,
+	// the handler returns HTTP 500 with “Failed to generate
+	//  credentials” even though the user now exists in the database.
+	// The client sees a failed registration but can’t retry because the email is already taken.
+	//to avoid this , thats why we use transaction
+
+	// tx := helpers.DB().Begin() --
+
+	if err := h.UserRepo.Create(&user); err != nil {
+		// Check if the error is due to duplicate email
+		if errors.Is(err, apperrors.ErrDuplicate) { // ← Cleaner check!
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+				"error": "Email already exists",
+			})
+		}
+		log.Printf("Database error in Register: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Could not create user",
+		})
+	}
+
+	// token, err := AuthenticateUser(c, tx, user.ID)
+	// if err != nil {
+	// 	tx.Rollback()
+	// 	return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+	// 		"error": err.Error(),
+	// 	})
+	// }
+	// tx.Commit()
+
+	accessToken, err := helpers.GenerateAccessToken(user.ID.String())
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Token generation failed",
+		})
+	}
+
+	refreshToken, err := helpers.GenerateRefreshToken(user.ID.String())
+	if err != nil {
+		log.Printf("Refresh token generation error in Register: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Token generation failed",
+		})
+	}
+
+	if err := h.TokenRepo.StoreRefreshToken(user.ID, refreshToken, time.Now().Add(7*24*time.Hour)); err != nil {
+		log.Printf("Token storage error in Register: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to save token",
+		})
+	}
+
+	c.Cookie(&fiber.Cookie{
+		Name:     "refresh_token",
+		Value:    refreshToken,
+		Expires:  time.Now().Add(7 * 24 * time.Hour),
+		HTTPOnly: true,  // Cannot be accessed by JavaScript
+		SameSite: "Lax", // CSRF protection
+		Secure:   false, // Set to true in production (requires HTTPS)
+	})
+
+	responseUser := dtos.CreateResponseUser(user)
+
+	return c.JSON(fiber.Map{
+		"message": "Registered successfully",
+		"token":   accessToken,
+		"user":    responseUser,
+	})
+
+}
+
+func (h *AuthHandler) Login(c *fiber.Ctx) error {
+	var data dtos.LoginRequest
+
+	if err := c.BodyParser(&data); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "invalid data",
+		})
+	}
+
+	validate := validator.New()
+	if err := validate.Struct(data); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
+	}
+
+	user, err := h.UserRepo.FindByEmail(data.Email)
+	if err != nil {
+		if errors.Is(err, apperrors.ErrNotFound) {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+				"error": "User not found",
+			})
+		}
+		log.Printf("Database error in Login (FindByEmail): %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "An error occurred. Please try again later.",
+		})
+	}
+
+	if err := bcrypt.CompareHashAndPassword(user.Password, []byte(data.Password)); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "invalid credentials",
+		})
+	}
+	// Step 1: Generate new tokens
+	accessToken, err := helpers.GenerateAccessToken(user.ID.String())
+	if err != nil {
+		log.Printf("Token generation error in Login: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Token generation failed",
+		})
+	}
+
+	refreshToken, err := helpers.GenerateRefreshToken(user.ID.String())
+	if err != nil {
+		log.Printf("Refresh token generation error in Login: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Token generation failed",
+		})
+	}
+
+	// Step 2: Store the refresh token
+	if err := h.TokenRepo.StoreRefreshToken(user.ID, refreshToken, time.Now().Add(7*24*time.Hour)); err != nil {
+		log.Printf("Token storage error in Login: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to save token",
+		})
+	}
+
+	// Step 3: Set the refresh token cookie
+	c.Cookie(&fiber.Cookie{
+		Name:     "refresh_token",
+		Value:    refreshToken,
+		Expires:  time.Now().Add(7 * 24 * time.Hour),
+		HTTPOnly: true,
+		SameSite: "Lax",
+	})
+
+	// Step 4: Return success response
+	return c.JSON(fiber.Map{
+		"message": "Login successful",
+		"token":   accessToken,
+	})
+
+}
+
+func (h *AuthHandler) Logout(c *fiber.Ctx) error {
+	cookie := c.Cookies("refresh_token")
+	// Validate cookie exists
+	if cookie == "" {
+		c.ClearCookie("refresh_token")
+		return c.JSON(fiber.Map{"message": "Logged out successfully"})
+	}
+	if err := h.TokenRepo.RevokeRefreshToken(cookie); err != nil {
+		log.Printf("Token revocation error in Logout: %v", err)
+		// Still clear the cookie even if revocation fails
+	}
+
+	// Clear cookie
+	c.ClearCookie("refresh_token")
+	return c.JSON(fiber.Map{"message": "Logged out successfully"})
+}
+
+func (h *AuthHandler) Refresh(c *fiber.Ctx) error {
+	cookie := c.Cookies("refresh_token")
+	if cookie == "" {
+		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+			"message": "unauthenticated",
+		})
+	}
+
+	// claims := token.Claims.(*jwt.MapClaims)
+
+	// 	We had to extract the User ID from the JWT claims because we didn't have a database to look it up.
+
+	// But now with Rotation: The database IS the source of truth. We don't trust the JWT claims alone anymore.
+
+	// Get BOTH tokens
+	newAccessToken, newRefreshToken, err := h.TokenRepo.RotateRefreshToken(cookie)
+	if err != nil {
+		// Check if token was not found
+		if errors.Is(err, apperrors.ErrNotFound) {
+			c.ClearCookie("refresh_token")
+			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
+				"error": "Invalid or expired token",
+			})
+		}
+		// Other errors (expired, reused, etc.)
+		log.Printf("Token rotation error in Refresh: %v", err)
+		c.ClearCookie("refresh_token")
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+			"error": "Token refresh failed",
+		})
+	}
+	//  Send NEW Refresh Token as HttpOnly cookie
+	c.Cookie(&fiber.Cookie{
+		Name:     "refresh_token",
+		Value:    newRefreshToken,
+		Expires:  time.Now().Add(7 * 24 * time.Hour),
+		HTTPOnly: true,
+		SameSite: "Lax", // CSRF protection
+		Secure:   false, // Set to true in production (HTTPS only)
+	})
+
+	//  Return NEW Access Token in JSON
+	return c.JSON(fiber.Map{
+		"token": newAccessToken,
+	})
+}
+
+// func AuthenticateUser(c *fiber.Ctx, tx *gorm.DB, userID uuid.UUID) (string, error) {
+
+// 	// USE HELPER: Generate Access Token (15 mins)
+// 	// We use our helper to create a short-lived token for API access.
+// 	accessToken, err := helpers.GenerateAccessToken(userID.String())
+// 	if err != nil {
+// 		return "", err
+// 	}
+
+// 	// USE HELPER: Generate Refresh Token (7 days)
+// 	refreshToken, err := helpers.GenerateRefreshToken(userID.String())
+// 	if err != nil {
+// 		return "", err
+// 	}
+
+// 	if err := repositories.StoreRefreshToken(tx, userID, refreshToken, time.Now().Add(7*24*time.Hour)); err != nil {
+// 		return "", err
+// 	}
+
+// 	// Set Cookie
+// 	// We put the Refresh Token in an HttpOnly cookie
+// 	c.Cookie(&fiber.Cookie{
+// 		Name:     "refresh_token",
+// 		Value:    refreshToken,
+// 		Expires:  time.Now().Add(7 * 24 * time.Hour),
+// 		HTTPOnly: true,  // CRITICAL: JavaScript cannot read this. Prevents XSS attacks.
+// 		SameSite: "Lax", // CSRF protection
+// 		Secure:   false, // Set to true in production
+// 	})
+
+// 	return accessToken, nil
+// }

@@ -1,0 +1,60 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kanjigo-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: kanjisan
+      POSTGRES_PASSWORD: kanjigo
+      POSTGRES_DB: kanjigo_db
+    ports:
+      # Expose Postgres on a non-default host port to avoid clashing
+      # with any local PostgreSQL service running on 5432.
+      - "5555:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U kanjisan" ]
+      interval: 5s
+      retries: 10
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: fiber-pgadmin
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+  redis:
+    image: redis:7-alpine
+    container_name: fiber-redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+  redis-insight:
+    image: redis/redisinsight:latest
+    container_name: redis-gui
+    restart: always
+    ports:
+      - "5540:5540"
+    volumes:
+      - redisinsight_data:/data
+    depends_on:
+      - redis
+volumes:
+  postgres_data:
+  redis_data:
+  redisinsight_data:

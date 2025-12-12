@@ -8,13 +8,18 @@ import (
 )
 
 type RefreshToken struct {
-	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
-	UserID    uuid.UUID `gorm:"type:uuid;index"`
-	User      User      `gorm:"foreignKey:UserID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`
-	TokenHash string    `gorm:"not null;index"`
-	IsRevoked bool      `gorm:"default:false"`
-	ExpiresAt time.Time `gorm:"not null"`
-	CreatedAt time.Time
+	ID             uuid.UUID `gorm:"type:uuid;primaryKey"`
+	UserID         uuid.UUID `gorm:"type:uuid;index"`
+	User           User      `gorm:"foreignKey:UserID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;"`
+	TokenHash      string    `gorm:"not null;index"`
+	IsRevoked      bool      `gorm:"default:false"`
+	UserAgent      string    `gorm:"type:varchar(500)"`
+	IPAddress      string    `gorm:"type:varchar(64)"`
+	DeviceID       string    `gorm:"type:varchar(100)"`
+	ExpiresAt      time.Time `gorm:"not null"`
+	CreatedAt      time.Time `gorm:"autoCreateTime"`
+	LastUsedAt     time.Time `gorm:"autoUpdateTime"`
+	AbsoluteExpiry time.Time `gorm:"not null"`
 }
 
 func (token *RefreshToken) BeforeCreate(tx *gorm.DB) (err error) {

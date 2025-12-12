@@ -2,14 +2,24 @@ package handlers
 
 import (
 	"errors"
+	"log"
 
 	"github.com/amanguptak/fiber-api/dtos"
+	apperrors "github.com/amanguptak/fiber-api/errors"
 	"github.com/amanguptak/fiber-api/helpers"
 	"github.com/amanguptak/fiber-api/models"
+	"github.com/amanguptak/fiber-api/repositories"
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v2"
-	"github.com/google/uuid"
 )
+
+type UserHandler struct {
+	UserRepo repositories.UserRepository
+}
+
+func NewUserHandler(u repositories.UserRepository) *UserHandler {
+	return &UserHandler{UserRepo: u}
+}
 
 func CreateUser(c *fiber.Ctx) error {
 	// var user models.User
@@ -18,7 +28,7 @@ func CreateUser(c *fiber.Ctx) error {
 
 	// BodyParser reads the request body (JSON) and converts it into the 'user' struct.
 	// It matches JSON keys (e.g., "firstName") to struct tags.
-	// 1. Parse Body into DTO (which has validation tags we change from usermodel type to this because dto has validation tag also  the comment alreay mention in dto file both reason
+	// 1. Parse Body into DTO (which has validation tags we change from usermodel type to this because dto has validation tag also  the comment already mention in dto file both reason
 
 	if err := c.BodyParser(&userDto); err != nil {
 		// If parsing fails (e.g., invalid JSON), return 400 Bad Request and the error message.
@@ -58,14 +68,15 @@ func CreateUser(c *fiber.Ctx) error {
 	return c.Status(fiber.StatusOK).JSON(responseUser)
 }
 
-func GetUsers(c *fiber.Ctx) error {
-	users := []models.User{}
+func (h *UserHandler) GetUsers(c *fiber.Ctx) error {
 
-	// Check for database errors
-	if err := helpers.DB().Find(&users).Error; err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	users, err := h.UserRepo.List()
+	if err != nil {
+		log.Printf("Database error in GetUsers : %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "An error occurred while fetching users",
+		})
 	}
-
 	responseUsers := make([]dtos.User, 0, len(users))
 
 	// 	This is called Slice Pre-allocation.
@@ -110,30 +121,24 @@ func GetUsers(c *fiber.Ctx) error {
 // DTO -> JSON Response
 // If you tried helpers.DB().Find(&userDtos), GORM would likely fail or return empty results because it wouldn't know which table or columns to look at.
 
-func findUser(id string, user *models.User) error {
-	helpers.DB().Find(user, "id = ?", id)
-
-	if user.ID == uuid.Nil {
-		return errors.New("user does not exist")
-	}
-	return nil
-}
-
-func GetUser(c *fiber.Ctx) error {
+func (h *UserHandler) GetUser(c *fiber.Ctx) error {
 	id := c.Params("id")
-
-	user := models.User{}
-
-	err := findUser(id, &user)
+	user, err := h.UserRepo.FindById(id)
 	if err != nil {
-		return c.Status(400).JSON(err.Error())
+		if errors.Is(err, apperrors.ErrNotFound) {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+				"error": "User not found",
+			})
+		}
+		log.Printf("Database error in GetUser: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "An error occurred. Please try again later.",
+		})
 	}
-	responseUser := dtos.CreateResponseUser(user)
-	return c.Status(fiber.StatusOK).JSON(responseUser)
-
+	return c.Status(fiber.StatusOK).JSON(dtos.CreateResponseUser(*user))
 }
 
-func UpdateUser(c *fiber.Ctx) error {
+func (h *UserHandler) UpdateUser(c *fiber.Ctx) error {
 	id := c.Params("id")
 	updatedUser := dtos.UpdateUser{}
 	if err := c.BodyParser(&updatedUser); err != nil {
@@ -146,11 +151,20 @@ func UpdateUser(c *fiber.Ctx) error {
 	if err := validate.Struct(updatedUser); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
 	}
-	user := models.User{}
-
-	err := findUser(id, &user)
+	// this one is itself returning user pointer
+	user, err := h.UserRepo.FindById(id)
 	if err != nil {
-		return c.Status(400).JSON(err.Error())
+		// Check if user doesn't exist
+		if errors.Is(err, apperrors.ErrNotFound) {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+				"error": "User not found",
+			})
+		}
+		// Unexpected database error
+		log.Printf("Database error in UpdateUser (FindByID): %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "An error occurred. Please try again later.",
+		})
 	}
 	// Only update FirstName if it was actually sent in the JSON
 	if updatedUser.FirstName != nil {
@@ -161,28 +175,46 @@ func UpdateUser(c *fiber.Ctx) error {
 	if updatedUser.LastName != nil {
 		user.LastName = *updatedUser.LastName
 	}
-	helpers.DB().Save(&user)
-	responseUser := dtos.CreateResponseUser(user)
-	return c.Status(fiber.StatusOK).JSON(responseUser)
+	if err := h.UserRepo.Update(user); err != nil {
+		log.Printf("Database error in UpdateUser (Update): %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to update user",
+		})
+	}
+	return c.Status(fiber.StatusOK).JSON(dtos.CreateResponseUser(*user))
 
 }
 
-func DeleteUser(c *fiber.Ctx) error {
+func (h *UserHandler) DeleteUser(c *fiber.Ctx) error {
+	// Step 1: Get the user ID from URL
 	id := c.Params("id")
-	user := models.User{}
 
-	err := findUser(id, &user)
+	// Step 2: Find the user first (to verify it exists)
+	user, err := h.UserRepo.FindById(id)
 	if err != nil {
-		return c.Status(400).JSON(err.Error())
+		// Check if user doesn't exist
+		if errors.Is(err, apperrors.ErrNotFound) {
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+				"error": "User not found",
+			})
+		}
+		// Unexpected database error
+		log.Printf("Database error in DeleteUser (FindByID): %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "An error occurred. Please try again later.",
+		})
 	}
 
-	// This is a compact Go syntax called the "If with Short Statement".
-	if err = helpers.DB().Delete(&user).Error; err != nil {
-		return c.Status(400).JSON(err.Error())
+	// Step 3: Delete the user using the repository
+	if err := h.UserRepo.Delete(user); err != nil {
+		log.Printf("Database error in DeleteUser (Delete): %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to delete user",
+		})
 	}
 
-	// 	Execute: err = helpers.DB().Delete(&user).Error (Run the delete command and assign the result to err)
-	// Check: err != nil (Check if that error is not nil)
-	return c.Status(fiber.StatusOK).JSON(fiber.Map{"message": "User deleted successfully"})
-
+	// Step 4: Return success message
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"message": "User deleted successfully",
+	})
 }

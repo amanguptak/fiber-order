@@ -51,14 +51,15 @@ type AuthHandler struct {
 	UserRepo  repositories.UserRepository
 	TokenRepo repositories.TokenRepository
 	EventRepo repositories.EventRepository
+	ResetRepo repositories.ResetTokenRepository
 }
 
-func NewAuthHandler(u repositories.UserRepository, t repositories.TokenRepository , e repositories.EventRepository) *AuthHandler {
+func NewAuthHandler(u repositories.UserRepository, t repositories.TokenRepository, e repositories.EventRepository, r repositories.ResetTokenRepository) *AuthHandler {
 	return &AuthHandler{
 		UserRepo:  u,
 		TokenRepo: t,
 		EventRepo: e,
-
+		ResetRepo: r,
 	}
 }
 
@@ -104,8 +105,6 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 		})
 	}
 
-	
-
 	accessToken, err := helpers.GenerateAccessToken(user.ID.String())
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -139,10 +138,10 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 
 	responseUser := dtos.CreateResponseUser(user)
 
-	go func ()  {
+	go func() {
 		publishErr := h.EventRepo.PublishUserRegistered(&user)
-		if publishErr != nil{
-			log.Printf("warning failed to publish user_registered event;%v",publishErr)
+		if publishErr != nil {
+			log.Printf("warning failed to publish user_registered event;%v", publishErr)
 		}
 	}()
 
@@ -244,6 +243,58 @@ func (h *AuthHandler) Logout(c *fiber.Ctx) error {
 	// Clear cookie
 	c.ClearCookie("refresh_token")
 	return c.JSON(fiber.Map{"message": "Logged out successfully"})
+}
+
+func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
+	var data dtos.ForgotPasswordRequest
+	if err := c.BodyParser(&data); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid JSON",
+		})
+	}
+
+	validate := validator.New()
+	if err := validate.Struct(data); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
+	}
+
+	user, err := h.UserRepo.FindByEmail(data.Email)
+	if err != nil {
+		if errors.Is(err, apperrors.ErrNotFound) {
+			return c.JSON(fiber.Map{"message": "If this email exists,a reset link has been sent."})
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Internal Error"})
+
+	}
+
+	resetToken := uuid.New().String() 
+	
+	
+	err = h.ResetRepo.StoreResetToken(user.ID, resetToken, time.Now().Add(15*time.Minute))
+
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to process request",
+		})
+	}
+
+	// 2. Create local COPIES of the required values.
+	userCopy := *user       // Make a value copy of the user struct
+	tokenCopy := resetToken // The string is copied (immutable)
+
+	// 3. Pass the copies as arguments into the goroutine.
+	// The Go runtime guarantees these function arguments (u, t) are isolated.
+	go func(u models.User, t string) {
+		// The goroutine uses its own copies (u and t).
+		err := h.EventRepo.PublishForgotPassword(&u, t)
+		if err != nil {
+			log.Printf("publish error: %v", err)
+		}
+	}(userCopy, tokenCopy) // Passing copies by value here is the key!
+
+	return c.JSON(fiber.Map{
+		"message": "If this email exists, a reset link has been sent.",
+	})
 }
 
 func (h *AuthHandler) Refresh(c *fiber.Ctx) error {

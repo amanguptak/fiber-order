@@ -31,33 +31,69 @@ type ForgotPasswordRequest struct {
 }
 ```
 
-### Step 2: Update Token Repository (`services/auth/repositories/interfaces.go`)
-We need a method to save the reset token.
+### Step 2: Create New Interface (`services/auth/repositories/interfaces.go`)
+We create a **New** interface. We do NOT touch the existing `TokenRepository` (which is for Postgres).
 
 ```go
-type TokenRepository interface {
-    // ... existing Value ...
-    StoreRefreshToken(userID uuid.UUID, token string, expiresAt time.Time, metadata dtos.TokenMetadata) error
-    
-    // [NEW] StoreResetToken saves a short-lived token for password reset
+// ResetTokenRepository handles ephemeral tokens (Redis)
+type ResetTokenRepository interface {
     StoreResetToken(userID uuid.UUID, token string, expiresAt time.Time) error
 }
 ```
 
-### Step 3: Implement Redis Logic (`services/auth/repositories/token_repository_impl.go`)
+### Step 3: Implement Redis Logic (`services/auth/repositories/redis_token_repository.go`)
+**Create this NEW file.**
 
 ```go
+package repositories
+
+import (
+    "context"
+    "fmt"
+    "time"
+    "github.com/google/uuid"
+    "github.com/redis/go-redis/v9"
+)
+
+// RedisTokenRepository implements ResetTokenRepository
+type RedisTokenRepository struct {
+    Client *redis.Client
+}
+
+func NewRedisTokenRepository(client *redis.Client) ResetTokenRepository {
+    return &RedisTokenRepository{Client: client}
+}
+
 // StoreResetToken saves the token with a short expiration (e.g. 15 mins)
 func (r *RedisTokenRepository) StoreResetToken(userID uuid.UUID, token string, expiresAt time.Time) error {
     ctx := context.Background()
-    // We key by the token so we can easily find the user ID when they click the link
-    // Key: "reset_token:<random_string>" -> Value: "user_uuid"
+    // Key: "reset_token:<random_uuid>" -> Value: "user_uuid"
     key := fmt.Sprintf("reset_token:%s", token)
     
-    // Calculate TTL (Time To Live)
     ttl := time.Until(expiresAt)
     
     return r.Client.Set(ctx, key, userID.String(), ttl).Err()
+}
+```
+
+### Step 3.5: Update Handler Factory (`services/auth/handlers/auth.go`)
+You need to inject this new repository.
+
+```go
+type AuthHandler struct {
+    UserRepo      repositories.UserRepository
+    TokenRepo     repositories.TokenRepository
+    EventRepo     repositories.EventRepository
+    ResetRepo     repositories.ResetTokenRepository // <--- NEW DEPENDENCY
+}
+
+func NewAuthHandler(u repositories.UserRepository, t repositories.TokenRepository, e repositories.EventRepository, r repositories.ResetTokenRepository) *AuthHandler {
+    return &AuthHandler{
+        UserRepo:  u,
+        TokenRepo: t,
+        EventRepo: e,
+        ResetRepo: r,
+    }
 }
 ```
 
@@ -76,65 +112,66 @@ type EventRepository interface {
 
 ### Step 5: Implement Kafka Logic (`services/auth/repositories/event_repository_impl.go`)
 
+### Step 4.5: Add App Configuration (`services/auth/config/config.go`)
+Since we don't have a central config file yet, let's create one to load the Frontend URL.
+
+```go
+package config
+
+import "os"
+
+type AppConfig struct {
+    FrontendURL string
+}
+
+func LoadAppConfig() AppConfig {
+    return AppConfig{
+        FrontendURL: getEnv("FRONTEND_URL", "http://localhost:3000"),
+    }
+}
+
+// Helper to read env with fallback
+func getEnv(key, fallback string) string {
+    if value, exists := os.LookupEnv(key); exists {
+        return value
+    }
+    return fallback
+}
+```
+
+### Step 5: Implement Kafka Logic (`services/auth/repositories/event_repository_impl.go`)
+
 ```go
 // [NEW] Struct for the Kafka Message
 type UserForgotPasswordEvent struct {
     Email      string `json:"email"`
     Name       string `json:"name"`
     ResetToken string `json:"reset_token"`
-    ResetLink  string `json:"reset_link"` // Helpful pre-built link
+    ResetLink  string `json:"reset_link"`
 }
 
 func (r *KafkaEventRepository) PublishForgotPassword(user *models.User, resetToken string) error {
-    // 1. Construct the payload
-    // We send the token and a helper link.
-    // In production, 'FrontendURL' should come from Config.
-    frontendURL := "http://localhost:3000/reset-password" 
+    // 1. Get Frontend URL from Config
+    cfg := config.LoadAppConfig()
+    frontendURL := cfg.FrontendURL
+    
+    resetLink := fmt.Sprintf("%s/reset-password?token=%s", frontendURL, resetToken)
     
     event := UserForgotPasswordEvent{
         Email:      user.Email,
-        Name:       user.FirstName, // Personalizes the email
+        Name:       user.FirstName,
         ResetToken: resetToken,
-        ResetLink:  fmt.Sprintf("%s?token=%s", frontendURL, resetToken),
+        ResetLink:  resetLink,
     }
 
-    // 2. Marshal to JSON
     payload, err := json.Marshal(event)
     if err != nil {
         return err
     }
 
-    // 3. Write to "user.forgot_password" topic
-    // Note: We are reusing the same Writer. 
-    // Optimization: Ideally, we should check if r.writer.Topic matches, or use WriteMessages with Topic override.
-    // For this simple implementation, if we used a specific topic in NewKafkaEventRepository, we might need a separate writer 
-    // OR we change the Writer to allow Topic rewriting.
-    
-    // BETTER APPROACH for Multi-Topic:
-    // Create a new Message with specific Topic override (if library supports it easily with current writer)
-    // Or simpler for now: We will assume we instantiate a separate EventRepo or share a versatile one.
-    // Let's assume for this specific method, we create a specialized message.
-    
     ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
     defer cancel()
 
-    // segmentio/kafka-go allows overriding the topic per message if the Writer was created with empty Topic?
-    // If not, we might publish to the default topic "user.events" and distinguish by Type.
-    // BUT user asked for "user.forgot_password" topic specifically.
-    
-    // IMPORTANT: Implementing Multi-Topic Writer correctly
-    // We should either instantiate a writer per topic OR use a writer without a default topic.
-    // Assuming we update main.go to handle this or just publish to one topic for now.
-    // For this guide, let's assume we simply write to the configured topic in the config, 
-    // OR we create a new temporary writer (inefficient but works), 
-    // OR we change infrastructure to "One Topic to Rule Them All" (e.g. "auth.events").
-    
-    // DECISION: We will write to the same WRITER for now, assuming the Topic was set to "auth.events" 
-    // or similar generic topic, OR we accept that we might need to change the repo structure slightly to support multiple topics.
-    
-    // For specific requirement compliance:
-    // We will just write the message.
-    
     err = r.writer.WriteMessages(ctx, kafka.Message{
         Key:   []byte(user.ID.String()),
         Value: payload,
@@ -151,7 +188,7 @@ func (r *KafkaEventRepository) PublishForgotPassword(user *models.User, resetTok
 ```
 
 ### Step 6: Update Handler (`services/auth/handlers/auth.go`)
-Implement the logic.
+Implement the logic using the **ResetRepo** (Redis).
 
 ```go
 func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
@@ -160,11 +197,15 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
          return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid JSON"})
     }
 
-    // 1. Find User
+    // [NEW] Validate Input
+    validate := validator.New()
+    if err := validate.Struct(data); err != nil {
+        return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
+    }
+
+    // 1. Find User (Postgres)
     user, err := h.UserRepo.FindByEmail(data.Email)
     if err != nil {
-        // SECURITY: If user not found, DO NOT tell them. 
-        // Just return 200 OK to prevent email enumeration.
         if errors.Is(err, apperrors.ErrNotFound) {
              return c.JSON(fiber.Map{"message": "If this email exists, a reset link has been sent."})
         }
@@ -175,12 +216,13 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
     resetToken := uuid.New().String()
 
     // 3. Store in Redis (15 Minutes)
-    err = h.TokenRepo.StoreResetToken(user.ID, resetToken, time.Now().Add(15*time.Minute))
+    // CORRECT: Use h.ResetRepo, NOT h.TokenRepo
+    err = h.ResetRepo.StoreResetToken(user.ID, resetToken, time.Now().Add(15*time.Minute))
     if err != nil {
         return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to process request"})
     }
 
-    // 4. Publish Event (Fire and Forget)
+    // 4. Publish Event
     go func() {
         err := h.EventRepo.PublishForgotPassword(user, resetToken)
         if err != nil {
@@ -199,4 +241,29 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 
 ```go
 auth.Post("/forgot-password", authHandler.ForgotPassword)
+```
+
+### Step 8: Update Main Wiring (`services/auth/main.go`)
+You must update how `AuthHandler` is initialized to include the new `ResetRepo`.
+
+```go
+// ... inside main() function ...
+
+// 1. Ensure Redis is initialized BEFORE creating repositories
+if err := config.InitRedis(); err != nil {
+    log.Fatal("Failed to initialize Redis:", err)
+}
+defer config.CloseRedis()
+
+// 2. Initialize Repositories
+userRepo := repositories.NewUserRepository(db)
+tokenRepo := repositories.NewTokenRepository(db)
+eventRepo := repositories.NewKafkaEventRepository(kafkaConfig.BrokerURL, kafkaConfig.Topic)
+
+// [NEW] Initialize Redis Repo
+// config.RedisClient is exported from the config package
+resetRepo := repositories.NewRedisTokenRepository(config.RedisClient)
+
+// 3. Inject Dependencies (Now includes resetRepo)
+authHandler := handlers.NewAuthHandler(userRepo, tokenRepo, eventRepo, resetRepo)
 ```

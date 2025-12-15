@@ -16,14 +16,7 @@ const SecretKey = "secret"
 //Both are signed with the same key (SecretKey = "secret") and have no claim indicating whether they are access or refresh.  middleware (IsAuthenticated) simply was checking
 // with same secret key and same signature it can be used as access token also so we added token_type claim to the token
 
-
 //To prevent refresh tokens from being usable as access tokens, make coordinated changes in these files:
-
-
-
-
-
-
 
 func generateToken(issuer string, tokenType string, expirationTime time.Time) (string, error) {
 	claims := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
@@ -38,6 +31,7 @@ func generateToken(issuer string, tokenType string, expirationTime time.Time) (s
 func GenerateAccessToken(issuer string) (string, error) {
 	return generateToken(issuer, "access", time.Now().Add(7*time.Minute))
 }
+
 // func GenerateRefreshToken(issuer string) (string, error) {
 // 	return generateToken(issuer, "refresh", time.Now().Add(7*24*time.Hour))
 // }
@@ -47,9 +41,6 @@ func ParseToken(tokenString string) (*jwt.Token, error) {
 		return []byte(SecretKey), nil
 	})
 }
-
-
-
 
 // This function is the "Security Guard" of your app. It checks if a token is Real or Fake.
 

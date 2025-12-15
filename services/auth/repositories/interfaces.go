@@ -21,12 +21,17 @@ type TokenRepository interface {
 	StoreRefreshToken(userID uuid.UUID, token string, expiresAt time.Time, metadata dtos.TokenMetadata) error
 	RotateRefreshToken(oldToken string) (string, string, error)
 	RevokeRefreshToken(token string) error
-	GetUserSessions(userID uuid.UUID)([]models.RefreshToken,error)
+	GetUserSessions(userID uuid.UUID) ([]models.RefreshToken, error)
 	RevokeSession(tokenID uuid.UUID) error
 }
 
+type EventRepository interface {
+	PublishUserRegistered(user *models.User) error
+	PublishForgotPassword(user *models.User, resetToken string) error
+	Close() error
+}
 
-type EventRepository interface{
-	PublishUserRegistered(user *models.User)error
-	Close()error
+type ResetTokenRepository interface {
+	StoreResetToken(userID uuid.UUID, token string, expiresAt time.Time) error
+	VerifyResetToken(token string) (uuid.UUID, error)
 }

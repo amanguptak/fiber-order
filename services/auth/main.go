@@ -30,14 +30,18 @@ func main() {
 			log.Printf("Error closing Kafka writer: %v", err)
 		}
 	}()
-	authHandler := handlers.NewAuthHandler(userRepo, tokenRepo, eventRepo)
-	userHandler := handlers.NewUserHandler(userRepo)
 
 	if err := config.InitRedis(); err != nil {
 		log.Fatal("Failed to initialize Redis:", err)
 	}
 
+	resetRepo := repositories.NewRedisTokenRepository(config.RedisClient)
+
 	defer config.CloseRedis()
+	authHandler := handlers.NewAuthHandler(userRepo, tokenRepo, eventRepo,resetRepo)
+	userHandler := handlers.NewUserHandler(userRepo)
+
+	
 
 	app := fiber.New()
 	app.Use(middleware.RateLimiter())

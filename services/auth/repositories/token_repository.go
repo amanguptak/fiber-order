@@ -113,7 +113,7 @@ func (r *tokenRepo) RotateRefreshToken(oldTokenString string) (string, string, e
 	}
 
 	// Generate NEW Refresh Token (7 days)
-	newRefreshToken, err := helpers.GenerateRefreshToken(dbToken.UserID.String())
+	newRefreshToken, err := helpers.GenerateRandomString(32)
 	if err != nil {
 		tx.Rollback()
 		return "", "", err

@@ -24,3 +24,9 @@ type TokenRepository interface {
 	GetUserSessions(userID uuid.UUID)([]models.RefreshToken,error)
 	RevokeSession(tokenID uuid.UUID) error
 }
+
+
+type EventRepository interface{
+	PublishUserRegistered(user *models.User)error
+	Close()error
+}

@@ -38,9 +38,9 @@ func generateToken(issuer string, tokenType string, expirationTime time.Time) (s
 func GenerateAccessToken(issuer string) (string, error) {
 	return generateToken(issuer, "access", time.Now().Add(7*time.Minute))
 }
-func GenerateRefreshToken(issuer string) (string, error) {
-	return generateToken(issuer, "refresh", time.Now().Add(7*24*time.Hour))
-}
+// func GenerateRefreshToken(issuer string) (string, error) {
+// 	return generateToken(issuer, "refresh", time.Now().Add(7*24*time.Hour))
+// }
 
 func ParseToken(tokenString string) (*jwt.Token, error) {
 	return jwt.ParseWithClaims(tokenString, &jwt.MapClaims{}, func(token *jwt.Token) (interface{}, error) {

@@ -50,12 +50,15 @@ func parseUserAgent(uaString string) string {
 type AuthHandler struct {
 	UserRepo  repositories.UserRepository
 	TokenRepo repositories.TokenRepository
+	EventRepo repositories.EventRepository
 }
 
-func NewAuthHandler(u repositories.UserRepository, t repositories.TokenRepository) *AuthHandler {
+func NewAuthHandler(u repositories.UserRepository, t repositories.TokenRepository , e repositories.EventRepository) *AuthHandler {
 	return &AuthHandler{
 		UserRepo:  u,
 		TokenRepo: t,
+		EventRepo: e,
+
 	}
 }
 
@@ -101,6 +104,8 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 		})
 	}
 
+	
+
 	accessToken, err := helpers.GenerateAccessToken(user.ID.String())
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -108,7 +113,7 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 		})
 	}
 
-	refreshToken, err := helpers.GenerateRefreshToken(user.ID.String())
+	refreshToken, err := helpers.GenerateRandomString(32)
 	if err != nil {
 		log.Printf("Refresh token generation error in Register: %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -133,6 +138,13 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 	})
 
 	responseUser := dtos.CreateResponseUser(user)
+
+	go func ()  {
+		publishErr := h.EventRepo.PublishUserRegistered(&user)
+		if publishErr != nil{
+			log.Printf("warning failed to publish user_registered event;%v",publishErr)
+		}
+	}()
 
 	return c.JSON(fiber.Map{
 		"message": "Registered successfully",
@@ -183,7 +195,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 		})
 	}
 
-	refreshToken, err := helpers.GenerateRefreshToken(user.ID.String())
+	refreshToken, err := helpers.GenerateRandomString(32)
 	if err != nil {
 		log.Printf("Refresh token generation error in Login: %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{

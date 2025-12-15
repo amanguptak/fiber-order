@@ -3,15 +3,14 @@ package main
 import (
 	"log"
 
+	"github.com/amanguptak/fiber-api/config"
 	"github.com/amanguptak/fiber-api/database"
 	"github.com/amanguptak/fiber-api/handlers"
+	"github.com/amanguptak/fiber-api/middleware"
 	"github.com/amanguptak/fiber-api/repositories"
 	"github.com/amanguptak/fiber-api/routes"
 	"github.com/gofiber/fiber/v2"
 	"github.com/joho/godotenv"
-	"github.com/amanguptak/fiber-api/config"
-    "github.com/amanguptak/fiber-api/middleware"
-
 )
 
 func main() {
@@ -21,14 +20,21 @@ func main() {
 
 	db := database.ConnectDb()
 
+	kafkaConfig := config.LoadKafkaConfig()
+
 	userRepo := repositories.NewUserRepository(db)
 	tokenRepo := repositories.NewTokenRepository(db)
-
-	authHandler := handlers.NewAuthHandler(userRepo, tokenRepo)
+	eventRepo := repositories.NewKafkaEventRepository(kafkaConfig.BrokerURL, kafkaConfig.Topic)
+	defer func() {
+		if err := eventRepo.Close(); err != nil {
+			log.Printf("Error closing Kafka writer: %v", err)
+		}
+	}()
+	authHandler := handlers.NewAuthHandler(userRepo, tokenRepo, eventRepo)
 	userHandler := handlers.NewUserHandler(userRepo)
 
-	if err := config.InitRedis();err!=nil{
-		log.Fatal("Failed to initialize Redis:",err)
+	if err := config.InitRedis(); err != nil {
+		log.Fatal("Failed to initialize Redis:", err)
 	}
 
 	defer config.CloseRedis()

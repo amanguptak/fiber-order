@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KanjiSan Architecture | Professional Workspace</title>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
+        rel="stylesheet">
+    <style>
+        :root {
+            --bg: #f8fafc;
+            --sidebar-width: 320px;
+            --infobar-height: 300px;
+            --sidebar-color: #ffffff;
+            --primary: #2563eb;
+            --primary-light: #dbeafe;
+            --text-main: #0f172a;
+            --text-dim: #64748b;
+            --border: #e2e8f0;
+            --node-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg);
+            color: var(--text-main);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+        }
+
+        /* --- Sidebar: Controller --- */
+        .sidebar {
+            width: var(--sidebar-width);
+            min-width: 250px;
+            max-width: 600px;
+            background: var(--sidebar-color);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            padding: 30px 20px;
+            z-index: 100;
+            position: relative;
+        }
+
+        /* Resize Handle (Vertical) */
+        .resizer-h {
+            width: 8px;
+            height: 100%;
+            cursor: col-resize;
+            position: absolute;
+            right: -4px;
+            top: 0;
+            z-index: 110;
+        }
+
+        .resizer-h:hover {
+            background: rgba(37, 99, 235, 0.2);
+        }
+
+        .sidebar h1 {
+            font-size: 1.25rem;
+            font-weight: 800;
+            margin-bottom: 5px;
+            color: var(--primary);
+        }
+
+        .sidebar p {
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            margin-bottom: 30px;
+        }
+
+        .nav-item {
+            padding: 15px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            margin-bottom: 12px;
+            cursor: pointer;
+            transition: 0.3s;
+            background: #fff;
+        }
+
+        .nav-item:hover {
+            border-color: var(--primary);
+            background: var(--primary-light);
+        }
+
+        .nav-item.active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #fff;
+            box-shadow: 0 10px 15px -3px rgba(37, 99, 235, 0.4);
+        }
+
+        .nav-item strong {
+            display: block;
+            font-size: 0.9rem;
+        }
+
+        .nav-item span {
+            font-size: 0.7rem;
+            opacity: 0.8;
+        }
+
+        /* --- Main Stage --- */
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            height: 100vh;
+        }
+
+        .stage-wrapper {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .stage {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+            background-size: 30px 30px;
+        }
+
+        #connector-layer {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+        }
+
+        .node {
+            position: absolute;
+            background: #fff;
+            padding: 15px 20px;
+            border-radius: 16px;
+            border: 1px solid var(--border);
+            box-shadow: var(--node-shadow);
+            text-align: center;
+            min-width: 160px;
+            z-index: 10;
+            transition: transform 0.3s, border-color 0.3s;
+        }
+
+        .node.highlight {
+            transform: scale(1.1);
+            border-color: var(--primary);
+            border-width: 2px;
+        }
+
+        .node span {
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            font-weight: 800;
+            color: var(--text-dim);
+        }
+
+        .node strong {
+            display: block;
+            font-size: 0.95rem;
+            margin-top: 2px;
+        }
+
+        .packet {
+            position: absolute;
+            background: var(--primary);
+            color: #fff;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            z-index: 50;
+            white-space: nowrap;
+            box-shadow: 0 4px 10px rgba(37, 99, 235, 0.4);
+            transform: translate(-50%, -50%);
+            display: none;
+        }
+
+        /* --- Info Bar --- */
+        .info-bar {
+            height: var(--infobar-height);
+            min-height: 150px;
+            max-height: 60vh;
+            background: #fff;
+            border-top: 1px solid var(--border);
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            padding: 30px;
+            gap: 40px;
+            position: relative;
+        }
+
+        /* Resize Handle (Horizontal) */
+        .resizer-v {
+            width: 100%;
+            height: 8px;
+            cursor: row-resize;
+            position: absolute;
+            top: -4px;
+            left: 0;
+            z-index: 110;
+        }
+
+        .resizer-v:hover {
+            background: rgba(37, 99, 235, 0.2);
+        }
+
+        .info-card h3 {
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            margin-bottom: 15px;
+        }
+
+        .info-card .content {
+            font-size: 1rem;
+            line-height: 1.4;
+            color: var(--text-main);
+        }
+
+        .info-card .file-tag {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            background: #f1f5f9;
+            padding: 4px 8px;
+            border-radius: 6px;
+            color: var(--primary);
+        }
+
+        .code-preview {
+            background: #0f172a;
+            color: #f8fafc;
+            padding: 20px;
+            border-radius: 12px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem;
+            overflow-y: auto;
+        }
+
+        /* Drag Overlay to prevent mouse interference */
+        #drag-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 9999;
+            display: none;
+        }
+
+        /* Simulation Controls */
+        .controls {
+            position: absolute;
+            top: 20px;
+            right: -160px;
+            display: flex;
+            gap: 10px;
+            z-index: 1000;
+            background: #fff;
+            padding: 10px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            box-shadow: var(--node-shadow);
+        }
+
+        .control-btn {
+            background: #fff;
+            border: 1px solid var(--border);
+            padding: 8px 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.75rem;
+            font-weight: 600;
+            transition: 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .control-btn:hover {
+            background: #f8fafc;
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        .control-btn.active {
+            background: var(--primary);
+            color: #fff;
+            border-color: var(--primary);
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="drag-overlay"></div>
+
+    <aside class="sidebar" id="sidebar">
+        <div class="resizer-h" id="resizer-sidebar"></div>
+        <h1>KanjiSan Simulator</h1>
+        <p>Expert-level Logic Walkthrough</p>
+
+        <div class="nav-item active" onclick="startFlow('register', this)">
+            <span>Endpoint: POST /api/register</span>
+            <strong>Registration Cycle</strong>
+        </div>
+        <div class="nav-item" onclick="startFlow('login', this)">
+            <span>Endpoint: POST /api/login</span>
+            <strong>Authentication Cycle</strong>
+        </div>
+        <div class="nav-item" onclick="startFlow('refresh', this)">
+            <span>Endpoint: POST /api/refresh</span>
+            <strong>Session Rotation</strong>
+        </div>
+        <div class="nav-item" onclick="startFlow('forgot', this)">
+            <span>Endpoint: POST /api/forgot-password</span>
+            <strong>Recovery Cycle</strong>
+        </div>
+        <div class="nav-item" onclick="startFlow('reset', this)">
+            <span>Endpoint: POST /api/reset-password</span>
+            <strong>Rotation Cycle</strong>
+        </div>
+        <div class="nav-item" onclick="startFlow('ratelimit', this)">
+            <span>Middleware: limiter.New</span>
+            <strong>Security Rate Limit</strong>
+        </div>
+
+        <!-- PLAYBACK CONTROLS -->
+        <div class="controls">
+            <button class="control-btn" id="btn-play-pause" onclick="togglePause()">
+                <span id="play-pause-icon">⏸</span> <span id="play-pause-text">Pause</span>
+            </button>
+            <button class="control-btn" onclick="resetSimulation()">
+                <span>🔄</span> Reset
+            </button>
+        </div>
+
+        <div style="margin-top: auto; padding: 15px; background: #f1f5f9; border-radius: 10px; font-size: 0.75rem;">
+            <strong>Drag Edges:</strong> Use the right edge of this bar or the top edge of the bottom bar to resize.
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <div class="stage-wrapper">
+            <div class="stage" id="stage">
+                <svg id="connector-layer"></svg>
+
+                <div class="node" id="node-client" style="top: 10%; left: 42%;">
+                    <span>Client</span><strong>Frontend App</strong>
+                </div>
+
+                <div class="node" id="node-handler" style="top: 35%; left: 42%;">
+                    <span>Logic</span><strong>Auth Handler</strong>
+                </div>
+
+                <div class="node" id="node-repo" style="top: 60%; left: 15%;">
+                    <span>Persistence</span><strong>Postgres Repo</strong>
+                </div>
+                <div class="node" id="node-cache" style="top: 60%; left: 42%;">
+                    <span>Security</span><strong>Redis Repo</strong>
+                </div>
+                <div class="node" id="node-event" style="top: 60%; left: 70%;">
+                    <span>Streaming</span><strong>Kafka Repo</strong>
+                </div>
+
+                <div class="node" id="node-db" style="top: 85%; left: 15%;">
+                    <span>SQL</span><strong>PostgreSQL</strong>
+                </div>
+                <div class="node" id="node-redis" style="top: 85%; left: 42%;">
+                    <span>K/V</span><strong>Redis</strong>
+                </div>
+                <div class="node" id="node-kafka" style="top: 85%; left: 70%;">
+                    <span>Queue</span><strong>Kafka Broker</strong>
+                </div>
+
+                <div class="packet" id="packet">JSON DATA</div>
+            </div>
+        </div>
+
+        <div class="info-bar" id="infobar">
+            <div class="resizer-v" id="resizer-infobar"></div>
+            <div class="info-card">
+                <h3 id="step-name">Operation Logic</h3>
+                <div class="content" id="step-desc">Select a lifecycle on the left to simulate code execution.</div>
+                <div style="margin-top: 15px;">
+                    <span class="file-tag" id="file-name">idle</span>
+                </div>
+            </div>
+            <div class="code-preview" id="code-view">// Function body will be mapped here</div>
+        </div>
+    </main>
+
+    <script>
+        // --- RESIZE LOGIC ---
+        const sidebar = document.getElementById('sidebar');
+        const infobar = document.getElementById('infobar');
+        const resizerH = document.getElementById('resizer-sidebar');
+        const resizerV = document.getElementById('resizer-infobar');
+        const overlay = document.getElementById('drag-overlay');
+
+        let currentResizer = null;
+
+        function initResize(e, resizer) {
+            currentResizer = resizer;
+            overlay.style.display = 'block';
+            document.addEventListener('mousemove', handleResize);
+            document.addEventListener('mouseup', stopResize);
+        }
+
+        function handleResize(e) {
+            if (currentResizer === 'sidebar') {
+                const newWidth = e.clientX;
+                if (newWidth > 250 && newWidth < 600) {
+                    sidebar.style.width = newWidth + 'px';
+                    drawLines(); // Re-center cables
+                }
+            } else if (currentResizer === 'infobar') {
+                const newHeight = window.innerHeight - e.clientY;
+                if (newHeight > 150 && newHeight < window.innerHeight * 0.6) {
+                    infobar.style.height = newHeight + 'px';
+                    drawLines(); // Re-center cables
+                }
+            }
+        }
+
+        function stopResize() {
+            overlay.style.display = 'none';
+            currentResizer = null;
+            document.removeEventListener('mousemove', handleResize);
+            document.removeEventListener('mouseup', stopResize);
+        }
+
+        resizerH.addEventListener('mousedown', (e) => initResize(e, 'sidebar'));
+        resizerV.addEventListener('mousedown', (e) => initResize(e, 'infobar'));
+
+        // --- SIMULATOR LOGIC ---
+        const flows = {
+            register: [
+                { from: 'node-client', to: 'node-handler', packet: 'RegisterDTO', file: 'routes/routes.go', step: 'Step 1: Entry Point', desc: 'POST /api/register parsed into JSON DTO.', code: 'authGroup.Post("/register", h.Register)' },
+                { from: 'node-handler', to: 'node-repo', packet: 'models.User', file: 'handlers/auth.go', step: 'Step 2: Model Mapping', desc: 'DTO transferred to Postgres Model.', code: 'h.UserRepo.Create(&user)' },
+                { from: 'node-repo', to: 'node-db', packet: 'GORM INSERT', file: 'repositories/user_repository_impl.go', step: 'Step 3: User Persistence', desc: 'Securely saving User record to SQL Storage.', code: 'r.db.Create(user)' },
+                { from: 'node-handler', to: 'node-event', packet: 'Goroutine', file: 'handlers/auth.go', step: 'Step 4: (||) Async Notify', desc: 'Background call to Kafka Bridge using a Goroutine (Non-blocking).', code: 'go h.EventRepo.PublishUserRegistered(&user)' },
+                { from: 'node-event', to: 'node-kafka', packet: 'Topic: user.events', file: 'repositories/event_repositories_imp.go', step: 'Step 5: (||) Streaming', desc: 'Publishing "USER_REGISTERED" event to Kafka asynchronously.', code: 'r.writer.WriteMessages(ctx, msg)' }
+            ],
+            login: [
+                { from: 'node-client', to: 'node-handler', packet: 'LoginDTO', file: 'routes/routes.go', step: 'Step 1: Login Request', desc: 'Credentials received at /api/login.', code: 'authGroup.Post("/login", h.Login)' },
+                { from: 'node-handler', to: 'node-repo', packet: 'SELECT User', file: 'handlers/auth.go', step: 'Step 2: Identity Check', desc: 'Verify email and compare Bcrypt password hash.', code: 'bcrypt.CompareHashAndPassword(user.Password, pass)' },
+                { from: 'node-handler', to: 'node-repo', packet: 'Token Generation', file: 'handlers/auth.go', step: 'Step 3: Dual Tokens', desc: 'Creating a JWT Access Token (App) and random Refresh Token (DB).', code: 'accessToken, _ := helpers.GenerateAccessToken(uid)\nrefreshToken, _ := helpers.GenerateRandomString(32)' },
+                { from: 'node-repo', to: 'node-db', packet: 'INSERT Session', file: 'repositories/token_repository.go', step: 'Step 4: Refresh Storage', desc: 'Storing the Refresh Token hash in Postgres for persistence.', code: 'r.db.Create(&refreshTokenModel)' },
+                { from: 'node-handler', to: 'node-client', packet: 'Cookie: refresh', file: 'handlers/auth.go', step: 'Step 5: HttpOnly Cookie', desc: 'Setting the refresh token as a secure cookie.', code: 'c.Cookie(&fiber.Cookie{Name: "refresh_token", Value: token})' },
+                { from: 'node-handler', to: 'node-client', packet: 'JSON: access', file: 'handlers/auth.go', step: 'Step 6: JSON Response', desc: 'Returning the short-lived access token to the client.', code: 'return c.JSON(fiber.Map{"token": accessToken})' }
+            ],
+            refresh: [
+                { from: 'node-client', to: 'node-handler', packet: 'Cookie Request', file: 'routes/routes.go', step: 'Step 1: Rotate Session', desc: 'Client sends current cookie to get new tokens.', code: 'authGroup.Post("/refresh", h.Refresh)' },
+                { from: 'node-handler', to: 'node-repo', packet: 'Verify & Revoke', file: 'repositories/token_repository.go', step: 'Step 2: Rotation Logic', desc: 'Opening DB Transaction to refresh the session.', code: 'tx := r.db.Begin()\nhash := HashToken(oldToken)' },
+                { from: 'node-repo', to: 'node-db', packet: 'UPDATE revoked=T', file: 'repositories/token_repository.go', step: 'Step 3: Invaliding Old', desc: 'Marking the old token as revoked in the database.', code: 'tx.Model(&models.RefreshToken{}).Update("is_revoked", true)' },
+                { from: 'node-repo', to: 'node-db', packet: 'INSERT new_token', file: 'repositories/token_repository.go', step: 'Step 4: Issuing New', desc: 'Creating a fresh refresh token record in Postgres.', code: 'tx.Create(&newDbToken)' },
+                { from: 'node-handler', to: 'node-client', packet: 'New Credentials', file: 'handlers/auth.go', step: 'Step 5: Refresh Done', desc: 'Sending back fresh access token and new cookie.', code: 'c.Cookie(...)\nreturn c.JSON(fiber.Map{"token": newAccess})' }
+            ],
+            forgot: [
+                { from: 'node-client', to: 'node-handler', packet: 'Email Body', file: 'routes/routes.go', step: 'Step 1: Forgot Req', desc: 'User requests a recovery magic link.', code: 'authGroup.Post("/forgot-password", h.ForgotPassword)' },
+                { from: 'node-handler', to: 'node-cache', packet: 'Reset Token', file: 'handlers/auth.go', step: 'Step 2: Security Lock', desc: 'Generating UUID token and saving to Redis with 15m TTL.', code: 'h.ResetRepo.StoreResetToken(user.ID, resetToken, expires)' },
+                { from: 'node-cache', to: 'node-redis', packet: 'SET user_reset:hash', file: 'repositories/redis_token_repository.go', step: 'Step 3: Cache Write', desc: 'Storing hashed token in Redis for fast validation.', code: 'r.Client.Set(ctx, key, userID, ttl)' },
+                { from: 'node-handler', to: 'node-event', packet: 'FORGOT_PASSWORD', file: 'handlers/auth.go', step: 'Step 4: (||) Notify Service', desc: 'Pushing event to Kafka using a Goroutine for Notification Service.', code: 'go h.EventRepo.PublishForgotPassword(&u, t)' }
+            ],
+            reset: [
+                { from: 'node-client', to: 'node-handler', packet: 'New Password', file: 'routes/routes.go', step: 'Step 1: Submit Reset', desc: 'User rotates password with the magic token.', code: 'authGroup.Post("/reset-password", h.ResetPassword)' },
+                { from: 'node-handler', to: 'node-cache', packet: 'Verify Token', file: 'handlers/auth.go', step: 'Step 2: Security Check', desc: 'Checking if token exists in Redis.', code: 'h.ResetRepo.VerifyResetToken(data.Token)' },
+                { from: 'node-cache', to: 'node-redis', packet: 'GET key', file: 'repositories/redis_token_repository.go', step: 'Step 3: Fast Lookup', desc: 'Retrieving UserID from Redis using hashed token.', code: 'r.Client.Get(ctx, key).Result()' },
+                { from: 'node-handler', to: 'node-cache', packet: 'Cleanup', file: 'handlers/auth.go', step: 'Step 4: One-Time Use', desc: 'Deleting used token from Redis immediately.', code: 'h.ResetRepo.DeleteResetToken(data.Token)' },
+                { from: 'node-handler', to: 'node-repo', packet: 'Update Pass', file: 'handlers/auth.go', step: 'Step 5: Persistence', desc: 'Updating the password hash in PostgreSQL.', code: 'h.UserRepo.Update(user)' },
+                { from: 'node-handler', to: 'node-event', packet: 'Event: RESET_DONE', file: 'handlers/auth.go', step: 'Step 6: (||) Confirmation', desc: 'Triggering an asynchronous confirmation email event.', code: 'go h.EventRepo.PublishPasswordReset(&u)' }
+            ],
+            ratelimit: [
+                { from: 'node-client', to: 'node-redis', packet: 'Request Check', file: 'middleware/rate_limiter.go', step: 'Step 1: Middleware Limiter', desc: 'Fiber checks Redis for IP rate counts.', code: 'limiter.New(limiter.Config{Max: 100, Storage: redis})' },
+                { from: 'node-redis', to: 'node-client', packet: 'Allowed/Rejected', file: 'middleware/rate_limiter.go', step: 'Step 2: Guard Logic', desc: 'Redis tracking ensures high availability and stops spam.', code: 'LimitReached: func(c *fiber.Ctx) error { ... }' }
+            ]
+        };
+
+        function drawLines() {
+            const svg = document.getElementById('connector-layer');
+            svg.innerHTML = '';
+            const stageCoords = document.getElementById('stage').getBoundingClientRect();
+
+            const pairs = [
+                ['node-client', 'node-handler'], ['node-handler', 'node-repo'],
+                ['node-handler', 'node-cache'], ['node-handler', 'node-event'],
+                ['node-repo', 'node-db'], ['node-cache', 'node-redis'],
+                ['node-event', 'node-kafka'], ['node-client', 'node-redis']
+            ];
+
+            pairs.forEach(p => {
+                const f = document.getElementById(p[0]).getBoundingClientRect();
+                const t = document.getElementById(p[1]).getBoundingClientRect();
+                const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                path.setAttribute('d', `M ${f.left + f.width / 2 - stageCoords.left} ${f.top + f.height / 2 - stageCoords.top} L ${t.left + t.width / 2 - stageCoords.left} ${t.top + t.height / 2 - stageCoords.top}`);
+                path.setAttribute('stroke', '#e2e8f0');
+                path.setAttribute('stroke-width', '2');
+                path.setAttribute('fill', 'none');
+                svg.appendChild(path);
+            });
+        }
+
+        // --- ANIMATION CONTROL STATE ---
+        let isPaused = false;
+        let isRunning = false;
+        let currentFlow = null;
+        let currentStepIndex = 0;
+
+        function togglePause() {
+            isPaused = !isPaused;
+            const btnText = document.getElementById('play-pause-text');
+            const btnIcon = document.getElementById('play-pause-icon');
+            btnText.innerText = isPaused ? 'Play' : 'Pause';
+            btnIcon.innerText = isPaused ? '▶' : '⏸';
+        }
+
+        function resetSimulation() {
+            isPaused = false;
+            isRunning = false;
+            currentFlow = null;
+            currentStepIndex = 0;
+            document.getElementById('packet').style.display = 'none';
+            document.querySelectorAll('.node').forEach(n => n.classList.remove('highlight'));
+            document.getElementById('play-pause-text').innerText = 'Pause';
+            document.getElementById('play-pause-icon').innerText = '⏸';
+            document.getElementById('step-name').innerText = 'Operation Logic';
+            document.getElementById('step-desc').innerText = 'Select a lifecycle on the left to simulate code execution.';
+            document.getElementById('file-name').innerText = 'idle';
+            document.getElementById('code-view').innerText = '// Function body will be mapped here';
+        }
+
+        async function animateStep(stepData) {
+            const packet = document.getElementById('packet');
+            const fromNode = document.getElementById(stepData.from);
+            const toNode = document.getElementById(stepData.to);
+            const stageCoords = document.getElementById('stage').getBoundingClientRect();
+
+            document.getElementById('step-name').innerText = stepData.step;
+            document.getElementById('step-desc').innerText = stepData.desc;
+            document.getElementById('file-name').innerText = stepData.file;
+            document.getElementById('code-view').innerText = stepData.code;
+
+            packet.innerText = stepData.packet;
+            packet.style.display = 'block';
+
+            const f = fromNode.getBoundingClientRect();
+            const t = toNode.getBoundingClientRect();
+
+            const x1 = f.left + f.width / 2 - stageCoords.left;
+            const y1 = f.top + f.height / 2 - stageCoords.top;
+            const x2 = t.left + t.width / 2 - stageCoords.left;
+            const y2 = t.top + t.height / 2 - stageCoords.top;
+
+            fromNode.classList.add('highlight');
+
+            return new Promise(resolve => {
+                let startTime = null;
+                let pausedTime = 0;
+                let lastTimestamp = 0;
+                const duration = 2000;
+
+                function frame(timestamp) {
+                    if (!isRunning) return; // Simulation was reset
+
+                    if (!startTime) startTime = timestamp;
+
+                    if (isPaused) {
+                        if (lastTimestamp) pausedTime += (timestamp - lastTimestamp);
+                        lastTimestamp = timestamp;
+                        requestAnimationFrame(frame);
+                        return;
+                    }
+
+                    lastTimestamp = timestamp;
+                    const elapsed = timestamp - startTime - pausedTime;
+                    const progress = Math.min(elapsed / duration, 1);
+
+                    packet.style.left = x1 + (x2 - x1) * progress + 'px';
+                    packet.style.top = y1 + (y2 - y1) * progress + 'px';
+
+                    if (progress < 1) {
+                        requestAnimationFrame(frame);
+                    } else {
+                        fromNode.classList.remove('highlight');
+                        toNode.classList.add('highlight');
+                        setTimeout(() => {
+                            if (!isRunning) return;
+                            toNode.classList.remove('highlight');
+                            resolve();
+                        }, 300);
+                    }
+                }
+                requestAnimationFrame(frame);
+            });
+        }
+
+        async function startFlow(key, btn) {
+            if (isRunning) resetSimulation();
+
+            isRunning = true;
+            currentFlow = key;
+
+            document.querySelectorAll('.nav-item').forEach(v => v.classList.remove('active'));
+            btn.classList.add('active');
+
+            const steps = flows[key];
+            for (let i = 0; i < steps.length; i++) {
+                if (!isRunning) break;
+                currentStepIndex = i;
+                await animateStep(steps[i]);
+            }
+
+            if (isRunning) {
+                document.getElementById('packet').style.display = 'none';
+                isRunning = false;
+            }
+        }
+
+        window.addEventListener('resize', drawLines);
+        setTimeout(drawLines, 100);
+    </script>
+</body>
+
+</html>

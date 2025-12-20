@@ -13,6 +13,7 @@ type User struct {
 	LastName  string    `json:"lastName"`
 	Email     string    `json:"email" gorm:"unique"`
 	Password  []byte    `json:"-"`
+	GoogleID  *string   `json:"googleId" gorm:"uniqueIndex"`
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

@@ -11,24 +11,26 @@ import (
 
 var RedisClient *redis.Client
 
-func InitRedis() error{
+func InitRedis() error {
+	host := getEnv("REDIS_HOST", "localhost")
+	port := getEnv("REDIS_PORT", "6379")
 	RedisClient = redis.NewClient(&redis.Options{
-		Addr: "localhost:6379",
-		Password: "",
-		DB:0,
-		PoolSize: 10,
+		Addr:         fmt.Sprintf("%s:%s", host, port),
+		Password:     "",
+		DB:           0,
+		PoolSize:     10,
 		MinIdleConns: 2,
-		DialTimeout: 5*time.Second,
-		ReadTimeout: 3*time.Second,
-		WriteTimeout: 3*time.Second,
+		DialTimeout:  5 * time.Second,
+		ReadTimeout:  3 * time.Second,
+		WriteTimeout: 3 * time.Second,
 	})
 
-	ctx , cancel := context.WithTimeout(context.Background(),5*time.Second)
-		defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
-	pong , err := RedisClient.Ping(ctx).Result()
-	if err != nil{
-		return fmt.Errorf("failed to connect to Redis: %w",err)
+	pong, err := RedisClient.Ping(ctx).Result()
+	if err != nil {
+		return fmt.Errorf("failed to connect to Redis: %w", err)
 	}
 
 	log.Printf(" Redis connected successfully: %s", pong)
@@ -36,10 +38,9 @@ func InitRedis() error{
 
 }
 
-func CloseRedis()error{
-	if RedisClient != nil{
+func CloseRedis() error {
+	if RedisClient != nil {
 		return RedisClient.Close()
 	}
 	return nil
 }
-

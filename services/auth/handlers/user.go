@@ -9,9 +9,11 @@ import (
 	"github.com/amanguptak/fiber-api/helpers"
 	"github.com/amanguptak/fiber-api/models"
 	"github.com/amanguptak/fiber-api/repositories"
-	"github.com/go-playground/validator/v10"
+	
 	"github.com/gofiber/fiber/v2"
 )
+
+
 
 type UserHandler struct {
 	UserRepo repositories.UserRepository
@@ -20,6 +22,8 @@ type UserHandler struct {
 func NewUserHandler(u repositories.UserRepository) *UserHandler {
 	return &UserHandler{UserRepo: u}
 }
+
+
 
 func CreateUser(c *fiber.Ctx) error {
 	// var user models.User
@@ -45,7 +49,7 @@ func CreateUser(c *fiber.Ctx) error {
 
 	// validate the DTO
 
-	validate := validator.New()
+
 
 	if err := validate.Struct(userDto); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
@@ -146,7 +150,7 @@ func (h *UserHandler) UpdateUser(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(err.Error())
 	}
 
-	validate := validator.New()
+
 
 	if err := validate.Struct(updatedUser); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))

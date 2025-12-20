@@ -2,6 +2,9 @@ package main // 1. Defines this as an executable program (not a library).
 
 import (
 	"context" // 2. Used to manage the lifecycle of the app (Starting/Stopping).
+	"log"     // <--- Add this
+
+	"github.com/joho/godotenv"
 
 	// 3. Import our own internal packages (Config, Handlers, Repos)
 	"github.com/amanguptak/services/notification/config"
@@ -13,6 +16,10 @@ func main() { // 4. The Entry Point. The program starts here.
 
 	// ---------------------------------------------------------
 	// Step 1: LOAD CONFIGURATION
+	if err := godotenv.Load(); err != nil {
+		log.Println("No .env file found, using system environment variables...")
+	}
+
 	// ---------------------------------------------------------
 	// "Go read the .env file or Environment Variables"
 	// Returns a struct: {KafkaBroker: "localhost:9092", AwsKey: "ABC...", ...}

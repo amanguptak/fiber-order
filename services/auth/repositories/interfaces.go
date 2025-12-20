@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"context"
 	"time"
 
 	"github.com/amanguptak/fiber-api/dtos"
@@ -15,6 +16,7 @@ type UserRepository interface {
 	List() ([]models.User, error)
 	Update(user *models.User) error
 	Delete(user *models.User) error
+	FindByGoogleID(googleID string) (*models.User, error)
 }
 
 type TokenRepository interface {
@@ -28,10 +30,16 @@ type TokenRepository interface {
 type EventRepository interface {
 	PublishUserRegistered(user *models.User) error
 	PublishForgotPassword(user *models.User, resetToken string) error
+	PublishPasswordReset(user *models.User) error
 	Close() error
 }
 
-type ResetTokenRepository interface {
+type CacheRepository interface {
 	StoreResetToken(userID uuid.UUID, token string, expiresAt time.Time) error
 	VerifyResetToken(token string) (uuid.UUID, error)
+	DeleteResetToken(token string) error
+
+	// for google oauth
+	 StoreOauthState(ctx context.Context, state string, ttl time.Duration) error
+	VerifyOauthState(ctx context.Context , state string) (bool, error)
 }

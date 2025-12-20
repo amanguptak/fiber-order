@@ -63,3 +63,13 @@ func (r *userRepo) Update(user *models.User) error {
 func (r *userRepo) Delete(user *models.User) error {
 	return r.db.Delete(user).Error
 }
+
+func (r *userRepo) FindByGoogleID(googleID string) (*models.User, error) {
+	var user models.User
+	err := r.db.Where("google_id = ?", googleID).First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apperrors.ErrNotFound
+	}
+
+	return &user, err
+}

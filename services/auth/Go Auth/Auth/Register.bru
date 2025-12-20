@@ -5,7 +5,16 @@ meta {
 }
 
 post {
-  url: 
-  body: none
+  url: http://localhost:8000/api/register
+  body: json
   auth: none
+}
+
+body:json {
+  {
+    "firstName": "Aman",
+    "lastName": "Gupta",
+    "email": "akgappstudio@gmail.com",
+    "password": "password123"
+  }
 }

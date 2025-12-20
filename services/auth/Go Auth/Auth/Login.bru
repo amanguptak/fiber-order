@@ -5,7 +5,15 @@ meta {
 }
 
 post {
-  url: 
-  body: none
+  url: http://localhost:8000/api/login
+  body: json
   auth: none
+}
+
+body:json {
+  {
+    "email": "akgappstudio@gmail.com",
+    "password": "newsecurepassword123"
+  
+  }
 }

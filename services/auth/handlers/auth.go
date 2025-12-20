@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"time"
 
+	"github.com/amanguptak/fiber-api/config"
 	"github.com/amanguptak/fiber-api/dtos"
 	apperrors "github.com/amanguptak/fiber-api/errors"
 	"github.com/amanguptak/fiber-api/helpers"
@@ -17,6 +20,8 @@ import (
 	ua "github.com/mssola/user_agent"
 	"golang.org/x/crypto/bcrypt"
 )
+
+var validate = validator.New()
 
 func extractMetaData(c *fiber.Ctx) dtos.TokenMetadata {
 	return dtos.TokenMetadata{
@@ -51,15 +56,15 @@ type AuthHandler struct {
 	UserRepo  repositories.UserRepository
 	TokenRepo repositories.TokenRepository
 	EventRepo repositories.EventRepository
-	ResetRepo repositories.ResetTokenRepository
+	CacheRepo repositories.CacheRepository
 }
 
-func NewAuthHandler(u repositories.UserRepository, t repositories.TokenRepository, e repositories.EventRepository, r repositories.ResetTokenRepository) *AuthHandler {
+func NewAuthHandler(u repositories.UserRepository, t repositories.TokenRepository, e repositories.EventRepository, r repositories.CacheRepository) *AuthHandler {
 	return &AuthHandler{
 		UserRepo:  u,
 		TokenRepo: t,
 		EventRepo: e,
-		ResetRepo: r,
+		CacheRepo: r,
 	}
 }
 
@@ -69,8 +74,6 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 	if err := c.BodyParser(&data); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid JSON"})
 	}
-
-	validate := validator.New()
 
 	if err := validate.Struct(data); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
@@ -153,6 +156,84 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 
 }
 
+func (h *AuthHandler) GoogleLogin(c *fiber.Ctx) error {
+	state, _ := helpers.GenerateRandomString(32)
+	//passed 15 minute so this state can wait till user click on google login from frontend and if they  type google password and others and login in gouth
+	if err := h.CacheRepo.StoreOauthState(c.UserContext(), state, 15*time.Minute); err != nil {
+		log.Printf("[CRITICAL] Redis failure:%v", err)
+		return c.Status(500).JSON(fiber.Map{
+			"error": "Authentication system unavailable",
+		})
+	}
+
+	return c.Redirect(config.GoogleOAuthConfig.AuthCodeURL(state))
+
+}
+
+func (h *AuthHandler) GoogleCallback(c *fiber.Ctx) error {
+	state := c.Query("state")
+	code := c.Query("code")
+
+	isValid, err := h.CacheRepo.VerifyOauthState(c.UserContext(), state)
+
+	if err != nil || !isValid {
+		log.Printf("[SECURITY] Blocking invalid/replayed state: %s", state)
+		return c.Status(400).JSON(fiber.Map{"error": "Session expired or invalid. Please try again."})
+	}
+	// 2. SECURE EXCHANGE: Swap 'code' for User Identity.
+	// This happens backend-to-backend. Code is never exposed to JS
+	token, err := config.GoogleOAuthConfig.Exchange(c.UserContext(), code)
+	if err != nil {
+		log.Printf("[Auth] Google callback exchange failed : %v", err)
+		return c.Status(401).JSON(fiber.Map{"error": "Failed to verify identity with Google"})
+	}
+	// 3. FETCH DATA: Get the user's name and email.
+	client := config.GoogleOAuthConfig.Client(c.UserContext(), token)
+	resp, err := client.Get("https://www.googleapis.com/oauth2/v2/userinfo")
+	if err != nil {
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "Google Api timeout"})
+
+	}
+	defer resp.Body.Close()
+	var gUser struct{ ID, Email, Name string }
+	_ = json.NewDecoder(resp.Body).Decode(&gUser)
+	// 4. ATOMIC ACCOUNT LINKING: Prevent Duplicate Accounts.
+	user, err := h.UserRepo.FindByGoogleID(gUser.ID)
+	if err != nil {
+		// here userBye mean user with normal email login
+		if userBye, eErr := h.UserRepo.FindByEmail(gUser.Email); eErr == nil {
+			userBye.GoogleID = &gUser.ID
+			_ = h.UserRepo.Update(userBye)
+			user = userBye
+		} else {
+			user = &models.User{Email: gUser.Email, FirstName: gUser.Name, GoogleID: &gUser.ID}
+			_ = h.UserRepo.Create(user)
+
+			// 1. Create the local snapshot
+			userCopy := *user
+
+			// 2. Start background event
+			go func(u models.User) {
+				// IMPORTANT: Use context.Background() here when we fix our context issues part
+				// If you use c.UserContext(), the event will FAIL because
+				// the request ends before Kafka finishes.
+				_ = h.EventRepo.PublishUserRegistered(&u)
+			}(userCopy)
+
+		}
+	}
+
+	accessToken, _ := helpers.GenerateAccessToken(user.ID.String())
+	refreshToken, _ := helpers.GenerateRandomString(32)
+	_ = h.TokenRepo.StoreRefreshToken(user.ID, refreshToken, time.Now().Add(7*24*time.Hour), extractMetaData(c))
+
+	c.Cookie(&fiber.Cookie{
+		Name: "refresh_token", Value: refreshToken, HTTPOnly: true, SameSite: "Lax", Secure: false, // TRUE for Prod
+	})
+
+	return c.Redirect(os.Getenv("FRONTEND_AUTH_SUCCESS_URL") + "?token=" + accessToken)
+}
+
 func (h *AuthHandler) Login(c *fiber.Ctx) error {
 	var data dtos.LoginRequest
 
@@ -162,7 +243,6 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 		})
 	}
 
-	validate := validator.New()
 	if err := validate.Struct(data); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
 	}
@@ -253,7 +333,6 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 		})
 	}
 
-	validate := validator.New()
 	if err := validate.Struct(data); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
 	}
@@ -267,10 +346,9 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 
 	}
 
-	resetToken := uuid.New().String() 
-	
-	
-	err = h.ResetRepo.StoreResetToken(user.ID, resetToken, time.Now().Add(15*time.Minute))
+	resetToken := uuid.New().String()
+
+	err = h.CacheRepo.StoreResetToken(user.ID, resetToken, time.Now().Add(15*time.Minute))
 
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -295,6 +373,60 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{
 		"message": "If this email exists, a reset link has been sent.",
 	})
+}
+
+func (h *AuthHandler) ResetPassword(c *fiber.Ctx) error {
+	var data dtos.ResetPasswordRequest
+	if err := c.BodyParser(&data); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
+	}
+
+	// verify token
+
+	userID, err := h.CacheRepo.VerifyResetToken(data.Token)
+	if err != nil {
+		log.Printf("Token verification failed : %v", err)
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid or expired reset token",
+		})
+	}
+
+	//hash password
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(data.NewPassword), 12)
+	if err != nil {
+		log.Printf("User retrieval error:%v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to reset password"})
+	}
+
+	//find user
+
+	user, err := h.UserRepo.FindById(userID.String())
+	if err != nil {
+		log.Printf("User retrieval error: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to reset password"})
+	}
+
+	// update user with new password
+	user.Password = hashedPassword
+	if err := h.UserRepo.Update(user); err != nil {
+		log.Printf("DB Update error: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to reset password"})
+	}
+
+	if err := h.CacheRepo.DeleteResetToken(data.Token); err != nil {
+		log.Printf("Warning : Failed to delete reset token : %v", err)
+	}
+
+	userCopy := *user
+	go func(u models.User) {
+		if err := h.EventRepo.PublishPasswordReset(&u); err != nil {
+			log.Printf("failed to publish event: %v", err)
+		}
+	}(userCopy)
+
+	return c.JSON(fiber.Map{"message": "Password reset successfully"})
+
 }
 
 func (h *AuthHandler) Refresh(c *fiber.Ctx) error {

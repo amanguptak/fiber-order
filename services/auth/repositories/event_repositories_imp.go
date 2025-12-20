@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -41,6 +42,7 @@ func (r *KafkaEventRepository) PublishUserRegistered(user *models.User) error {
 		UserID: user.ID.String(),
 		Email:  user.Email,
 		Name:   user.FirstName + " " + user.LastName,
+		EventType: "USER_REGISTERED",
 	}
 	payload, err := json.Marshal(event)
 
@@ -61,7 +63,7 @@ func (r *KafkaEventRepository) PublishUserRegistered(user *models.User) error {
 		return err
 	}
 
-	log.Printf("Published Event : user.registered for %s", user.Email)
+	log.Printf("Published Event : user.event for %s", user.Email)
 	return nil
 }
 
@@ -76,6 +78,7 @@ func (r *KafkaEventRepository) PublishForgotPassword(user *models.User, resetTok
 		Name:       user.FirstName,
 		ResetToken: resetToken,
 		ResetLink:  resetLink,
+		EventType:  "FORGOT_PASSWORD",
 	}
 
 	payload, err := json.Marshal(event)
@@ -98,5 +101,42 @@ func (r *KafkaEventRepository) PublishForgotPassword(user *models.User, resetTok
 	}
 	log.Printf("Published ForgotPassword Event for %s", user.Email)
 
+	return nil
+}
+
+func (r *KafkaEventRepository) PublishPasswordReset(user *models.User) error{
+	
+	ctx , cancel := context.WithTimeout(context.Background(),5*time.Second)
+	defer cancel()
+
+	event := dtos.UserPasswordResetEvent{
+		UserID: user.ID.String(),
+		Email : user.Email,
+		Name : user.FirstName + " " + user.LastName,
+		EventType: "PASSWORD_RESET",
+		Timestamp: time.Now(),
+	}
+
+	messageBytes , err := json.Marshal(event)
+	if err != nil{
+		return fmt.Errorf("failed to marshal password_reset event : %w",err)
+
+	}
+	message := kafka.Message{
+		Key : []byte(user.ID.String()),
+		Value : messageBytes,
+	}
+
+	err = r.writer.WriteMessages(ctx,message)
+	if err != nil{
+		if errors.Is(err , context.DeadlineExceeded){
+			return fmt.Errorf("kafka publish time out after 5s : %w",err)
+		}
+
+		return fmt.Errorf("failed to publish password_reset event : %w",err)
+	}
+
+	log.Printf("Published Event : PASSWORD_RESET for %s",user.Email)
+	
 	return nil
 }

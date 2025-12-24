@@ -1,7 +1,9 @@
 package repositories
 
+import "context"
+
 type EmailRepository interface {
-	SendWelcomeEmail(toEmail string, name string) error
-	SendResetLink(to string, name string, link string) error
-	SendPasswordChanged(to string, name string) error
+	SendWelcomeEmail(ctx context.Context, toEmail string, name string) error
+	SendResetLink(ctx context.Context, to string, name string, link string) error
+	SendPasswordChanged(ctx context.Context, to string, name string) error
 }

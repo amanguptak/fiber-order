@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,7 +96,7 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 		Password:  password,
 	}
 
-	if err := h.UserRepo.Create(&user); err != nil {
+	if err := h.UserRepo.Create(c.UserContext(), &user); err != nil {
 		// Check if the error is due to duplicate email
 		if errors.Is(err, apperrors.ErrDuplicate) {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
@@ -123,7 +124,7 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 		})
 	}
 	metadata := extractMetaData(c)
-	if err := h.TokenRepo.StoreRefreshToken(user.ID, refreshToken, time.Now().Add(7*24*time.Hour), metadata); err != nil {
+	if err := h.TokenRepo.StoreRefreshToken(c.UserContext(), user.ID, refreshToken, time.Now().Add(7*24*time.Hour), metadata); err != nil {
 		log.Printf("Token storage error in Register: %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to save token",
@@ -142,7 +143,9 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 	responseUser := dtos.CreateResponseUser(user)
 
 	go func() {
-		publishErr := h.EventRepo.PublishUserRegistered(&user)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		publishErr := h.EventRepo.PublishUserRegistered(ctx, &user)
 		if publishErr != nil {
 			log.Printf("warning failed to publish user_registered event;%v", publishErr)
 		}
@@ -198,16 +201,16 @@ func (h *AuthHandler) GoogleCallback(c *fiber.Ctx) error {
 	var gUser struct{ ID, Email, Name string }
 	_ = json.NewDecoder(resp.Body).Decode(&gUser)
 	// 4. ATOMIC ACCOUNT LINKING: Prevent Duplicate Accounts.
-	user, err := h.UserRepo.FindByGoogleID(gUser.ID)
+	user, err := h.UserRepo.FindByGoogleID(c.UserContext(), gUser.ID)
 	if err != nil {
 		// here userBye mean user with normal email login
-		if userBye, eErr := h.UserRepo.FindByEmail(gUser.Email); eErr == nil {
+		if userBye, eErr := h.UserRepo.FindByEmail(c.UserContext(), gUser.Email); eErr == nil {
 			userBye.GoogleID = &gUser.ID
-			_ = h.UserRepo.Update(userBye)
+			_ = h.UserRepo.Update(c.UserContext(), userBye)
 			user = userBye
 		} else {
 			user = &models.User{Email: gUser.Email, FirstName: gUser.Name, GoogleID: &gUser.ID}
-			_ = h.UserRepo.Create(user)
+			_ = h.UserRepo.Create(c.UserContext(), user)
 
 			// 1. Create the local snapshot
 			userCopy := *user
@@ -217,7 +220,9 @@ func (h *AuthHandler) GoogleCallback(c *fiber.Ctx) error {
 				// IMPORTANT: Use context.Background() here when we fix our context issues part
 				// If you use c.UserContext(), the event will FAIL because
 				// the request ends before Kafka finishes.
-				_ = h.EventRepo.PublishUserRegistered(&u)
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				_ = h.EventRepo.PublishUserRegistered(ctx, &u)
 			}(userCopy)
 
 		}
@@ -225,7 +230,7 @@ func (h *AuthHandler) GoogleCallback(c *fiber.Ctx) error {
 
 	accessToken, _ := helpers.GenerateAccessToken(user.ID.String())
 	refreshToken, _ := helpers.GenerateRandomString(32)
-	_ = h.TokenRepo.StoreRefreshToken(user.ID, refreshToken, time.Now().Add(7*24*time.Hour), extractMetaData(c))
+	_ = h.TokenRepo.StoreRefreshToken(c.UserContext(),user.ID, refreshToken, time.Now().Add(7*24*time.Hour), extractMetaData(c))
 
 	c.Cookie(&fiber.Cookie{
 		Name: "refresh_token", Value: refreshToken, HTTPOnly: true, SameSite: "Lax", Secure: false, // TRUE for Prod
@@ -247,7 +252,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
 	}
 
-	user, err := h.UserRepo.FindByEmail(data.Email)
+	user, err := h.UserRepo.FindByEmail(c.UserContext(), data.Email)
 	if err != nil {
 		if errors.Is(err, apperrors.ErrNotFound) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
@@ -284,7 +289,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 
 	// Step 2: Store the refresh token with metadata
 	metadata := extractMetaData(c)
-	if err := h.TokenRepo.StoreRefreshToken(user.ID, refreshToken, time.Now().Add(7*24*time.Hour), metadata); err != nil {
+	if err := h.TokenRepo.StoreRefreshToken(c.UserContext(), user.ID, refreshToken, time.Now().Add(7*24*time.Hour), metadata); err != nil {
 		log.Printf("Token storage error in Login: %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to save token",
@@ -315,7 +320,7 @@ func (h *AuthHandler) Logout(c *fiber.Ctx) error {
 		c.ClearCookie("refresh_token")
 		return c.JSON(fiber.Map{"message": "Logged out successfully"})
 	}
-	if err := h.TokenRepo.RevokeRefreshToken(cookie); err != nil {
+	if err := h.TokenRepo.RevokeRefreshToken(c.UserContext(),cookie); err != nil {
 		log.Printf("Token revocation error in Logout: %v", err)
 		// Still clear the cookie even if revocation fails
 	}
@@ -337,7 +342,7 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
 	}
 
-	user, err := h.UserRepo.FindByEmail(data.Email)
+	user, err := h.UserRepo.FindByEmail(c.UserContext(), data.Email)
 	if err != nil {
 		if errors.Is(err, apperrors.ErrNotFound) {
 			return c.JSON(fiber.Map{"message": "If this email exists,a reset link has been sent."})
@@ -348,7 +353,7 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 
 	resetToken := uuid.New().String()
 
-	err = h.CacheRepo.StoreResetToken(user.ID, resetToken, time.Now().Add(15*time.Minute))
+	err = h.CacheRepo.StoreResetToken(c.UserContext(),user.ID, resetToken, time.Now().Add(15*time.Minute))
 
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -364,7 +369,9 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 	// The Go runtime guarantees these function arguments (u, t) are isolated.
 	go func(u models.User, t string) {
 		// The goroutine uses its own copies (u and t).
-		err := h.EventRepo.PublishForgotPassword(&u, t)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+        defer cancel()
+		err := h.EventRepo.PublishForgotPassword(ctx,&u, t)
 		if err != nil {
 			log.Printf("publish error: %v", err)
 		}
@@ -383,7 +390,7 @@ func (h *AuthHandler) ResetPassword(c *fiber.Ctx) error {
 
 	// verify token
 
-	userID, err := h.CacheRepo.VerifyResetToken(data.Token)
+	userID, err := h.CacheRepo.VerifyResetToken(c.UserContext(),data.Token)
 	if err != nil {
 		log.Printf("Token verification failed : %v", err)
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -401,7 +408,7 @@ func (h *AuthHandler) ResetPassword(c *fiber.Ctx) error {
 
 	//find user
 
-	user, err := h.UserRepo.FindById(userID.String())
+	user, err := h.UserRepo.FindById(c.UserContext(), userID.String())
 	if err != nil {
 		log.Printf("User retrieval error: %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to reset password"})
@@ -409,18 +416,20 @@ func (h *AuthHandler) ResetPassword(c *fiber.Ctx) error {
 
 	// update user with new password
 	user.Password = hashedPassword
-	if err := h.UserRepo.Update(user); err != nil {
+	if err := h.UserRepo.Update(c.UserContext(), user); err != nil {
 		log.Printf("DB Update error: %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to reset password"})
 	}
 
-	if err := h.CacheRepo.DeleteResetToken(data.Token); err != nil {
+	if err := h.CacheRepo.DeleteResetToken(c.UserContext(),data.Token); err != nil {
 		log.Printf("Warning : Failed to delete reset token : %v", err)
 	}
 
 	userCopy := *user
 	go func(u models.User) {
-		if err := h.EventRepo.PublishPasswordReset(&u); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+        defer cancel()
+		if err := h.EventRepo.PublishPasswordReset(ctx,&u); err != nil {
 			log.Printf("failed to publish event: %v", err)
 		}
 	}(userCopy)
@@ -437,7 +446,7 @@ func (h *AuthHandler) Refresh(c *fiber.Ctx) error {
 		})
 	}
 
-	newAccessToken, newRefreshToken, err := h.TokenRepo.RotateRefreshToken(cookie)
+	newAccessToken, newRefreshToken, err := h.TokenRepo.RotateRefreshToken(c.UserContext(),cookie)
 	if err != nil {
 		// Check if token was not found
 
@@ -486,7 +495,7 @@ func (h *AuthHandler) GetSessions(c *fiber.Ctx) error {
 		})
 	}
 
-	sessions, err := h.TokenRepo.GetUserSessions(uid)
+	sessions, err := h.TokenRepo.GetUserSessions(c.UserContext(),uid)
 	if err != nil {
 		log.Printf("Error fetching sessions: %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -525,7 +534,7 @@ func (h *AuthHandler) RevokeSession(c *fiber.Ctx) error {
 		})
 	}
 
-	if err := h.TokenRepo.RevokeSession(sid); err != nil {
+	if err := h.TokenRepo.RevokeSession(c.UserContext(),sid); err != nil {
 		log.Printf("Error revoking session:%v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "failed to revoke session",

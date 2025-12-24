@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -35,7 +36,7 @@ func NewTokenRepository(db *gorm.DB) TokenRepository {
 	return &tokenRepo{db: db}
 }
 
-func (r *tokenRepo) StoreRefreshToken(userID uuid.UUID, token string, expiresAt time.Time, metadata dtos.TokenMetadata) error {
+func (r *tokenRepo) StoreRefreshToken(ctx context.Context,userID uuid.UUID, token string, expiresAt time.Time, metadata dtos.TokenMetadata) error {
 	refreshToken := models.RefreshToken{
 		UserID:         userID,
 		TokenHash:      HashToken(token),
@@ -48,19 +49,19 @@ func (r *tokenRepo) StoreRefreshToken(userID uuid.UUID, token string, expiresAt 
 
 	// return helpers.DB().Create(&refreshToken).Error
 
-	return r.db.Create(&refreshToken).Error
+	return r.db.WithContext(ctx).Create(&refreshToken).Error
 }
 
-func (r *tokenRepo) RevokeRefreshToken(token string) error {
+func (r *tokenRepo) RevokeRefreshToken(ctx context.Context,token string) error {
 	hash := HashToken(token)
 
-	return r.db.Model(&models.RefreshToken{}).Where("token_hash = ?", hash).Update("is_revoked", true).Error
+	return r.db.WithContext(ctx).Model(&models.RefreshToken{}).Where("token_hash = ?", hash).Update("is_revoked", true).Error
 
 }
 
-func (r *tokenRepo) RotateRefreshToken(oldTokenString string) (string, string, error) {
+func (r *tokenRepo) RotateRefreshToken(ctx context.Context,oldTokenString string) (string, string, error) {
 
-	tx := r.db.Begin()
+	tx := r.db.WithContext(ctx).Begin()
 
 	defer func() {
 		if r := recover(); r != nil {
@@ -139,15 +140,15 @@ func (r *tokenRepo) RotateRefreshToken(oldTokenString string) (string, string, e
 	return newAccessToken, newRefreshToken, nil
 }
 
-func (r *tokenRepo) GetUserSessions(userID uuid.UUID) ([]models.RefreshToken, error) {
+func (r *tokenRepo) GetUserSessions(ctx context.Context,userID uuid.UUID) ([]models.RefreshToken, error) {
 	var sessions []models.RefreshToken
 
-	err := r.db.Where("user_id = ? AND is_revoked = false", userID).Order("last_used_at DESC").Find(&sessions).Error
+	  err := r.db.WithContext(ctx).Where("user_id = ? AND is_revoked = false", userID).Order("last_used_at DESC").Find(&sessions).Error
 	return sessions, err
 }
 
-func (r *tokenRepo) RevokeSession(tokenID uuid.UUID) error {
-	return r.db.Model(&models.RefreshToken{}).Where("id = ?", tokenID).Where("id = ?", tokenID).Update("is_revoked", true).Error
+func (r *tokenRepo) RevokeSession(ctx context.Context,tokenID uuid.UUID) error {
+	return r.db.WithContext(ctx).Model(&models.RefreshToken{}).Where("id = ?", tokenID).Update("is_revoked", true).Error
 }
 
 /// ********** explaination of above function line by line  in token_repository.md---------

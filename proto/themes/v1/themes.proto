@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package themes.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/amanguptak/proto/themes/v1";
+
+service ThemeService {
+    rpc GetThemeById (GetThemeRequest) returns (ThemeResponse);
+    rpc ListThemes  (ListThemesRequest) returns (ListThemesResponse);
+    rpc VerifyOwnership (VerifyOwnershipRequest) returns (VerifyOwnershipResponse);
+    rpc CreateTheme (CreateThemeRequest) returns (ThemeResponse);
+    rpc UpdateTheme (UpdateThemeRequest) returns (ThemeResponse);
+    rpc DeleteTheme (DeleteThemeRequest) returns (DeleteThemeResponse);
+}
+
+
+
+
+message Theme{
+
+    string id = 1;
+    string name = 2;
+    string description = 3;
+    double price = 4 ;
+    string currency = 5;
+    bool is_premium = 6 ;
+    string preview_url = 7;
+    google.protobuf.Timestamp created_at = 8 ;
+
+
+
+
+}
+message CreateThemeRequest {
+  string name = 1;
+  string description = 2;
+  double price = 3;
+  string currency = 4;
+  bool is_premium = 5;
+  string preview_url = 6;
+  string category = 7;
+}
+
+message UpdateThemeRequest {
+  string id = 1;
+  string name = 2;
+  string description = 3;
+  double price = 4;
+  string currency = 5;
+  bool is_premium = 6;
+  string preview_url = 7;
+  string category = 8;
+}
+
+message DeleteThemeRequest {
+  string id = 1;
+}
+
+message DeleteThemeResponse {
+  bool success = 1;
+  string message = 2;
+}
+message GetThemeRequest{
+ string theme_id = 1;
+}
+
+message ThemeResponse{
+    Theme theme = 1;
+}
+
+message ListThemesRequest{
+    string category = 1 ;
+    int32 limit = 2;
+    int32 offset = 3;
+}
+
+message ListThemesResponse {
+  repeated Theme themes = 1;
+  int32 total_count = 2;
+}
+
+message VerifyOwnershipRequest {
+  string user_id = 1;
+  string theme_id = 2;
+}
+
+message VerifyOwnershipResponse {
+  bool is_owned = 1;
+  google.protobuf.Timestamp unlocked_at = 2;
+}

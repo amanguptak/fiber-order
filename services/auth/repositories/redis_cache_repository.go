@@ -27,12 +27,14 @@ func ResetHashToken(token string) string {
 }
 
 func (r *RedisRepository) StoreResetToken(
+	ctx context.Context,
 	userID uuid.UUID,
 	token string,
 	expiresAt time.Time,
 ) error {
 
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+    defer cancel()
 
 	tokenHash := ResetHashToken(token)
 	key := fmt.Sprintf("user_reset:%s", tokenHash)
@@ -44,8 +46,8 @@ func (r *RedisRepository) StoreResetToken(
 }
 
 // 1. Verify Token
-func (r *RedisRepository) VerifyResetToken(token string) (uuid.UUID, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+func (r *RedisRepository) VerifyResetToken(ctx context.Context,token string) (uuid.UUID, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
 	tokenHash := ResetHashToken(token)
@@ -65,8 +67,8 @@ func (r *RedisRepository) VerifyResetToken(token string) (uuid.UUID, error) {
 	return uuid.Parse(userIDStr)
 }
 
-func (r *RedisRepository) DeleteResetToken(token string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+func (r *RedisRepository) DeleteResetToken(ctx context.Context,token string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	tokenHash := ResetHashToken(token)
 	key := fmt.Sprintf("user_reset:%s", tokenHash)

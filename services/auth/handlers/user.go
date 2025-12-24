@@ -7,7 +7,6 @@ import (
 	"github.com/amanguptak/fiber-api/dtos"
 	apperrors "github.com/amanguptak/fiber-api/errors"
 	"github.com/amanguptak/fiber-api/helpers"
-	"github.com/amanguptak/fiber-api/models"
 	"github.com/amanguptak/fiber-api/repositories"
 	
 	"github.com/gofiber/fiber/v2"
@@ -25,56 +24,56 @@ func NewUserHandler(u repositories.UserRepository) *UserHandler {
 
 
 
-func CreateUser(c *fiber.Ctx) error {
-	// var user models.User
+// func CreateUser(c *fiber.Ctx) error {
+// 	// var user models.User
 
-	var userDto dtos.User
+// 	var userDto dtos.User
 
-	// BodyParser reads the request body (JSON) and converts it into the 'user' struct.
-	// It matches JSON keys (e.g., "firstName") to struct tags.
-	// 1. Parse Body into DTO (which has validation tags we change from usermodel type to this because dto has validation tag also  the comment already mention in dto file both reason
+// 	// BodyParser reads the request body (JSON) and converts it into the 'user' struct.
+// 	// It matches JSON keys (e.g., "firstName") to struct tags.
+// 	// 1. Parse Body into DTO (which has validation tags we change from usermodel type to this because dto has validation tag also  the comment already mention in dto file both reason
 
-	if err := c.BodyParser(&userDto); err != nil {
-		// If parsing fails (e.g., invalid JSON), return 400 Bad Request and the error message.
-		return c.Status(fiber.StatusBadRequest).JSON(err.Error())
-	}
-	// Why BodyParser REQUIRES &userDto (pointer): BodyParser needs to modify the userDto variable (fill it with data from the request). In Go, if you pass a value without &, the function gets a copy, so any changes it makes won't affect your original variable. By passing &userDto, you give BodyParser the memory address so it can directly write the data into your variable.
+// 	if err := c.BodyParser(&userDto); err != nil {
+// 		// If parsing fails (e.g., invalid JSON), return 400 Bad Request and the error message.
+// 		return c.Status(fiber.StatusBadRequest).JSON(err.Error())
+// 	}
+// 	// Why BodyParser REQUIRES &userDto (pointer): BodyParser needs to modify the userDto variable (fill it with data from the request). In Go, if you pass a value without &, the function gets a copy, so any changes it makes won't affect your original variable. By passing &userDto, you give BodyParser the memory address so it can directly write the data into your variable.
 
-	// Why validate.Struct DOESN'T require &userDto: The validator only reads the struct fields to check if they meet the rules. It doesn't modify anything, so it doesn't need a pointer. It can work with either a copy or the original.
+// 	// Why validate.Struct DOESN'T require &userDto: The validator only reads the struct fields to check if they meet the rules. It doesn't modify anything, so it doesn't need a pointer. It can work with either a copy or the original.
 
-	// Summary:
+// 	// Summary:
 
-	// BodyParser(&userDto) → Must use & (needs to write data)
-	// validate.Struct(userDto) → & is optional (only reads data)
+// 	// BodyParser(&userDto) → Must use & (needs to write data)
+// 	// validate.Struct(userDto) → & is optional (only reads data)
 
-	// validate the DTO
+// 	// validate the DTO
 
 
 
-	if err := validate.Struct(userDto); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
-	}
+// 	if err := validate.Struct(userDto); err != nil {
+// 		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
+// 	}
 
-	user := models.User{
-		FirstName: userDto.FirstName,
-		LastName:  userDto.LastName,
-	}
+// 	user := models.User{
+// 		FirstName: userDto.FirstName,
+// 		LastName:  userDto.LastName,
+// 	}
 
-	// db.Create(&user) inserts a new row into the database.
-	// It also runs the BeforeCreate hook to generate the UUID.
-	helpers.DB().Create(&user)
-	// without createResponseUser we need to write every where like this response := UserResponse{ Id: user.ID.String(), FirstName: user.FirstName, LastName: user.LastName }
+// 	// db.Create(&user) inserts a new row into the database.
+// 	// It also runs the BeforeCreate hook to generate the UUID.
+// 	helpers.DB().Create(&user)
+// 	// without createResponseUser we need to write every where like this response := UserResponse{ Id: user.ID.String(), FirstName: user.FirstName, LastName: user.LastName }
 
-	// CreateResponseUser maps the DB model to a safe Response struct (DTO)
-	// to hide sensitive fields and ensure consistent API output.
-	responseUser := dtos.CreateResponseUser(user)
+// 	// CreateResponseUser maps the DB model to a safe Response struct (DTO)
+// 	// to hide sensitive fields and ensure consistent API output.
+// 	responseUser := dtos.CreateResponseUser(user)
 
-	return c.Status(fiber.StatusOK).JSON(responseUser)
-}
+// 	return c.Status(fiber.StatusOK).JSON(responseUser)
+// }
 
 func (h *UserHandler) GetUsers(c *fiber.Ctx) error {
 
-	users, err := h.UserRepo.List()
+	users, err := h.UserRepo.List(c.UserContext())
 	if err != nil {
 		log.Printf("Database error in GetUsers : %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -127,7 +126,7 @@ func (h *UserHandler) GetUsers(c *fiber.Ctx) error {
 
 func (h *UserHandler) GetUser(c *fiber.Ctx) error {
 	id := c.Params("id")
-	user, err := h.UserRepo.FindById(id)
+	user, err := h.UserRepo.FindById(c.UserContext(),id)
 	if err != nil {
 		if errors.Is(err, apperrors.ErrNotFound) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
@@ -156,7 +155,7 @@ func (h *UserHandler) UpdateUser(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(helpers.FormatValidationErrors(err))
 	}
 	// this one is itself returning user pointer
-	user, err := h.UserRepo.FindById(id)
+	user, err := h.UserRepo.FindById(c.UserContext(),id)
 	if err != nil {
 		// Check if user doesn't exist
 		if errors.Is(err, apperrors.ErrNotFound) {
@@ -179,7 +178,7 @@ func (h *UserHandler) UpdateUser(c *fiber.Ctx) error {
 	if updatedUser.LastName != nil {
 		user.LastName = *updatedUser.LastName
 	}
-	if err := h.UserRepo.Update(user); err != nil {
+	if err := h.UserRepo.Update(c.UserContext(),user); err != nil {
 		log.Printf("Database error in UpdateUser (Update): %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to update user",
@@ -194,7 +193,7 @@ func (h *UserHandler) DeleteUser(c *fiber.Ctx) error {
 	id := c.Params("id")
 
 	// Step 2: Find the user first (to verify it exists)
-	user, err := h.UserRepo.FindById(id)
+	user, err := h.UserRepo.FindById(c.UserContext(),id)
 	if err != nil {
 		// Check if user doesn't exist
 		if errors.Is(err, apperrors.ErrNotFound) {
@@ -210,7 +209,7 @@ func (h *UserHandler) DeleteUser(c *fiber.Ctx) error {
 	}
 
 	// Step 3: Delete the user using the repository
-	if err := h.UserRepo.Delete(user); err != nil {
+	if err := h.UserRepo.Delete(c.UserContext(),user); err != nil {
 		log.Printf("Database error in DeleteUser (Delete): %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to delete user",

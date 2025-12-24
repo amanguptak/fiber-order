@@ -49,6 +49,8 @@
             padding: 30px 20px;
             z-index: 100;
             position: relative;
+            overflow-y: auto;
+            overflow-x: hidden;
         }
 
         /* Resize Handle (Vertical) */
@@ -134,6 +136,16 @@
             overflow: hidden;
             background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
             background-size: 30px 30px;
+        }
+
+        #canvas {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            top: 0;
+            left: 0;
+            transform-origin: 0 0;
+            transition: transform 0.2s ease-out;
         }
 
         #connector-layer {
@@ -268,15 +280,26 @@
         .controls {
             position: absolute;
             top: 20px;
-            right: -160px;
+            right: 20px;
             display: flex;
+            align-items: center;
             gap: 10px;
             z-index: 1000;
             background: #fff;
-            padding: 10px;
+            padding: 8px 12px;
             border-radius: 12px;
             border: 1px solid var(--border);
             box-shadow: var(--node-shadow);
+        }
+
+        .drag-handle {
+            cursor: move;
+            color: var(--text-dim);
+            padding-right: 8px;
+            border-right: 1px solid var(--border);
+            margin-right: 5px;
+            display: flex;
+            align-items: center;
         }
 
         .control-btn {
@@ -340,15 +363,13 @@
             <span>Middleware: limiter.New</span>
             <strong>Security Rate Limit</strong>
         </div>
-
-        <!-- PLAYBACK CONTROLS -->
-        <div class="controls">
-            <button class="control-btn" id="btn-play-pause" onclick="togglePause()">
-                <span id="play-pause-icon">⏸</span> <span id="play-pause-text">Pause</span>
-            </button>
-            <button class="control-btn" onclick="resetSimulation()">
-                <span>🔄</span> Reset
-            </button>
+        <div class="nav-item" style="border-left: 4px solid #ea4335;" onclick="startFlow('google_oauth', this)">
+            <span>External: Google OIDC</span>
+            <strong>Google OAuth Handshake</strong>
+        </div>
+        <div class="nav-item" style="border-left: 4px solid #ff9900;" onclick="startFlow('notify', this)">
+            <span>Flow: User Notification</span>
+            <strong>Email Implementation</strong>
         </div>
 
         <div style="margin-top: auto; padding: 15px; background: #f1f5f9; border-radius: 10px; font-size: 0.75rem;">
@@ -357,39 +378,85 @@
     </aside>
 
     <main class="main-content">
+        <!-- PLAYBACK CONTROLS -->
+        <div class="controls" id="controls">
+            <div class="drag-handle" id="controls-handle">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+                    <circle cx="2" cy="2" r="1.5" />
+                    <circle cx="6" cy="2" r="1.5" />
+                    <circle cx="10" cy="2" r="1.5" />
+                    <circle cx="2" cy="6" r="1.5" />
+                    <circle cx="6" cy="6" r="1.5" />
+                    <circle cx="10" cy="6" r="1.5" />
+                    <circle cx="2" cy="10" r="1.5" />
+                    <circle cx="6" cy="10" r="1.5" />
+                    <circle cx="10" cy="10" r="1.5" />
+                </svg>
+            </div>
+            <button class="control-btn" title="Zoom Out" onclick="adjustZoom(-0.1)">
+                <span>➖</span>
+            </button>
+            <button class="control-btn" title="Reset Zoom" onclick="resetZoom()">
+                <span id="zoom-level">100%</span>
+            </button>
+            <button class="control-btn" title="Zoom In" onclick="adjustZoom(0.1)">
+                <span>➕</span>
+            </button>
+            <div style="width: 1px; background: var(--border); margin: 0 5px;"></div>
+            <button class="control-btn" id="btn-play-pause" onclick="togglePause()">
+                <span id="play-pause-icon">⏸</span> <span id="play-pause-text">Pause</span>
+            </button>
+            <button class="control-btn" onclick="resetSimulation()">
+                <span>🔄</span> Reset
+            </button>
+        </div>
+
         <div class="stage-wrapper">
             <div class="stage" id="stage">
-                <svg id="connector-layer"></svg>
+                <div id="canvas">
+                    <svg id="connector-layer"></svg>
 
-                <div class="node" id="node-client" style="top: 10%; left: 42%;">
-                    <span>Client</span><strong>Frontend App</strong>
-                </div>
+                    <div class="node" id="node-client" style="top: 10%; left: 42%;">
+                        <span>Client</span><strong>Frontend App</strong>
+                    </div>
 
-                <div class="node" id="node-handler" style="top: 35%; left: 42%;">
-                    <span>Logic</span><strong>Auth Handler</strong>
-                </div>
+                    <div class="node" id="node-handler" style="top: 35%; left: 42%;">
+                        <span>Logic</span><strong>Auth Handler</strong>
+                    </div>
 
-                <div class="node" id="node-repo" style="top: 60%; left: 15%;">
-                    <span>Persistence</span><strong>Postgres Repo</strong>
-                </div>
-                <div class="node" id="node-cache" style="top: 60%; left: 42%;">
-                    <span>Security</span><strong>Redis Repo</strong>
-                </div>
-                <div class="node" id="node-event" style="top: 60%; left: 70%;">
-                    <span>Streaming</span><strong>Kafka Repo</strong>
-                </div>
+                    <div class="node" id="node-repo" style="top: 60%; left: 15%;">
+                        <span>Persistence</span><strong>Postgres Repo</strong>
+                    </div>
+                    <div class="node" id="node-cache" style="top: 60%; left: 42%;">
+                        <span>Security</span><strong>Redis Repo</strong>
+                    </div>
+                    <div class="node" id="node-event" style="top: 60%; left: 70%;">
+                        <span>Streaming</span><strong>Kafka Repo</strong>
+                    </div>
 
-                <div class="node" id="node-db" style="top: 85%; left: 15%;">
-                    <span>SQL</span><strong>PostgreSQL</strong>
-                </div>
-                <div class="node" id="node-redis" style="top: 85%; left: 42%;">
-                    <span>K/V</span><strong>Redis</strong>
-                </div>
-                <div class="node" id="node-kafka" style="top: 85%; left: 70%;">
-                    <span>Queue</span><strong>Kafka Broker</strong>
-                </div>
+                    <div class="node" id="node-db" style="top: 85%; left: 15%;">
+                        <span>SQL</span><strong>PostgreSQL</strong>
+                    </div>
+                    <div class="node" id="node-redis" style="top: 85%; left: 42%;">
+                        <span>K/V</span><strong>Redis</strong>
+                    </div>
+                    <div class="node" id="node-kafka" style="top: 85%; left: 70%;">
+                        <span>Queue</span><strong>Kafka Broker</strong>
+                    </div>
 
-                <div class="packet" id="packet">JSON DATA</div>
+                    <!-- New Nodes -->
+                    <div class="node" id="node-google" style="top: 10%; left: 70%; border-color: #ea4335;">
+                        <span style="color: #ea4335;">Identity</span><strong>Google Platform</strong>
+                    </div>
+                    <div class="node" id="node-notifier" style="top: 35%; left: 90%;">
+                        <span>Worker</span><strong>Notify Service</strong>
+                    </div>
+                    <div class="node" id="node-ses" style="top: 60%; left: 90%; border-color: #ff9900;">
+                        <span style="color: #ff9900;">SMTP</span><strong>AWS SES</strong>
+                    </div>
+
+                    <div class="packet" id="packet">JSON DATA</div>
+                </div>
             </div>
         </div>
 
@@ -449,6 +516,68 @@
         resizerH.addEventListener('mousedown', (e) => initResize(e, 'sidebar'));
         resizerV.addEventListener('mousedown', (e) => initResize(e, 'infobar'));
 
+        // --- ZOOM LOGIC ---
+        let zoomLevel = 1.0;
+        const canvas = document.getElementById('canvas');
+        const zoomDisplay = document.getElementById('zoom-level');
+
+        function updateZoom() {
+            canvas.style.transform = `scale(${zoomLevel})`;
+            zoomDisplay.innerText = Math.round(zoomLevel * 100) + '%';
+            drawLines(); // Recalculate SVG lines for zoomed state
+        }
+
+        function adjustZoom(delta) {
+            zoomLevel = Math.max(0.5, Math.min(2.0, zoomLevel + delta));
+            updateZoom();
+        }
+
+        function resetZoom() {
+            zoomLevel = 1.0;
+            updateZoom();
+        }
+
+        // --- DRAG CONTROLS LOGIC ---
+        const controls = document.getElementById('controls');
+        const handle = document.getElementById('controls-handle');
+        let isDragging = false;
+        let startX, startY, initialLeft, initialTop;
+
+        handle.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            startX = e.clientX;
+            startY = e.clientY;
+
+            // Get current computed position
+            const rect = controls.getBoundingClientRect();
+            initialLeft = rect.left;
+            initialTop = rect.top;
+
+            // Switch to fixed positioning for dragging relative to viewport
+            controls.style.right = 'auto'; // Disable the default 'right: 20px'
+            controls.style.left = initialLeft + 'px';
+            controls.style.top = initialTop + 'px';
+
+            overlay.style.display = 'block'; // Use existing overlay to capture movements
+            document.addEventListener('mousemove', drag);
+            document.addEventListener('mouseup', stopDrag);
+        });
+
+        function drag(e) {
+            if (!isDragging) return;
+            const dx = e.clientX - startX;
+            const dy = e.clientY - startY;
+            controls.style.left = (initialLeft + dx) + 'px';
+            controls.style.top = (initialTop + dy) + 'px';
+        }
+
+        function stopDrag() {
+            isDragging = false;
+            overlay.style.display = 'none';
+            document.removeEventListener('mousemove', drag);
+            document.removeEventListener('mouseup', stopDrag);
+        }
+
         // --- SIMULATOR LOGIC ---
         const flows = {
             register: [
@@ -456,7 +585,9 @@
                 { from: 'node-handler', to: 'node-repo', packet: 'models.User', file: 'handlers/auth.go', step: 'Step 2: Model Mapping', desc: 'DTO transferred to Postgres Model.', code: 'h.UserRepo.Create(&user)' },
                 { from: 'node-repo', to: 'node-db', packet: 'GORM INSERT', file: 'repositories/user_repository_impl.go', step: 'Step 3: User Persistence', desc: 'Securely saving User record to SQL Storage.', code: 'r.db.Create(user)' },
                 { from: 'node-handler', to: 'node-event', packet: 'Goroutine', file: 'handlers/auth.go', step: 'Step 4: (||) Async Notify', desc: 'Background call to Kafka Bridge using a Goroutine (Non-blocking).', code: 'go h.EventRepo.PublishUserRegistered(&user)' },
-                { from: 'node-event', to: 'node-kafka', packet: 'Topic: user.events', file: 'repositories/event_repositories_imp.go', step: 'Step 5: (||) Streaming', desc: 'Publishing "USER_REGISTERED" event to Kafka asynchronously.', code: 'r.writer.WriteMessages(ctx, msg)' }
+                { from: 'node-event', to: 'node-kafka', packet: 'Topic: user.events', file: 'repositories/event_repositories_imp.go', step: 'Step 5: (||) Streaming', desc: 'Publishing "USER_REGISTERED" event to Kafka asynchronously.', code: 'r.writer.WriteMessages(ctx, msg)' },
+                { from: 'node-kafka', to: 'node-notifier', packet: 'Fetch Message', file: 'main.go', step: 'Step 6: Consume', desc: 'Notification service picks up the registration event.', code: 'msg, _ := r.ReadMessage(ctx)' },
+                { from: 'node-notifier', to: 'node-ses', packet: 'SendEmail', file: 'repositories/email_repository.go', step: 'Step 7: AWS Bridge', desc: 'Service calls AWS SES API to send "Welcome" email.', code: 'r.client.SendEmail(ctx, input)' }
             ],
             login: [
                 { from: 'node-client', to: 'node-handler', packet: 'LoginDTO', file: 'routes/routes.go', step: 'Step 1: Login Request', desc: 'Credentials received at /api/login.', code: 'authGroup.Post("/login", h.Login)' },
@@ -477,7 +608,10 @@
                 { from: 'node-client', to: 'node-handler', packet: 'Email Body', file: 'routes/routes.go', step: 'Step 1: Forgot Req', desc: 'User requests a recovery magic link.', code: 'authGroup.Post("/forgot-password", h.ForgotPassword)' },
                 { from: 'node-handler', to: 'node-cache', packet: 'Reset Token', file: 'handlers/auth.go', step: 'Step 2: Security Lock', desc: 'Generating UUID token and saving to Redis with 15m TTL.', code: 'h.ResetRepo.StoreResetToken(user.ID, resetToken, expires)' },
                 { from: 'node-cache', to: 'node-redis', packet: 'SET user_reset:hash', file: 'repositories/redis_token_repository.go', step: 'Step 3: Cache Write', desc: 'Storing hashed token in Redis for fast validation.', code: 'r.Client.Set(ctx, key, userID, ttl)' },
-                { from: 'node-handler', to: 'node-event', packet: 'FORGOT_PASSWORD', file: 'handlers/auth.go', step: 'Step 4: (||) Notify Service', desc: 'Pushing event to Kafka using a Goroutine for Notification Service.', code: 'go h.EventRepo.PublishForgotPassword(&u, t)' }
+                { from: 'node-handler', to: 'node-event', packet: 'FORGOT_PASSWORD', file: 'handlers/auth.go', step: 'Step 4: (||) Notify Service', desc: 'Pushing event to Kafka using a Goroutine for Notification Service.', code: 'go h.EventRepo.PublishForgotPassword(&u, t)' },
+                { from: 'node-event', to: 'node-kafka', packet: 'Topic: user.events', file: 'repositories/event_repositories_imp.go', step: 'Step 5: Streaming', desc: 'Kafka buffers the password recovery request.', code: 'r.writer.WriteMessages(ctx, msg)' },
+                { from: 'node-kafka', to: 'node-notifier', packet: 'Fetch Message', file: 'main.go', step: 'Step 6: Worker Process', desc: 'Notification service fetches the event from Kafka.', code: 'msg, _ := r.ReadMessage(ctx)' },
+                { from: 'node-notifier', to: 'node-ses', packet: 'Send Link', file: 'repositories/email_repository.go', step: 'Step 7: AWS SES', desc: 'Sending the password reset magic link to user via SES.', code: 'r.client.SendEmail(ctx, input)' }
             ],
             reset: [
                 { from: 'node-client', to: 'node-handler', packet: 'New Password', file: 'routes/routes.go', step: 'Step 1: Submit Reset', desc: 'User rotates password with the magic token.', code: 'authGroup.Post("/reset-password", h.ResetPassword)' },
@@ -485,31 +619,68 @@
                 { from: 'node-cache', to: 'node-redis', packet: 'GET key', file: 'repositories/redis_token_repository.go', step: 'Step 3: Fast Lookup', desc: 'Retrieving UserID from Redis using hashed token.', code: 'r.Client.Get(ctx, key).Result()' },
                 { from: 'node-handler', to: 'node-cache', packet: 'Cleanup', file: 'handlers/auth.go', step: 'Step 4: One-Time Use', desc: 'Deleting used token from Redis immediately.', code: 'h.ResetRepo.DeleteResetToken(data.Token)' },
                 { from: 'node-handler', to: 'node-repo', packet: 'Update Pass', file: 'handlers/auth.go', step: 'Step 5: Persistence', desc: 'Updating the password hash in PostgreSQL.', code: 'h.UserRepo.Update(user)' },
-                { from: 'node-handler', to: 'node-event', packet: 'Event: RESET_DONE', file: 'handlers/auth.go', step: 'Step 6: (||) Confirmation', desc: 'Triggering an asynchronous confirmation email event.', code: 'go h.EventRepo.PublishPasswordReset(&u)' }
+                { from: 'node-handler', to: 'node-event', packet: 'Event: RESET_DONE', file: 'handlers/auth.go', step: 'Step 6: (||) Confirmation', desc: 'Triggering an asynchronous confirmation email event.', code: 'go h.EventRepo.PublishPasswordReset(&u)' },
+                { from: 'node-event', to: 'node-kafka', packet: 'Topic: user.events', file: 'repositories/event_repositories_imp.go', step: 'Step 7: Streaming', desc: 'Kafka brokers the password reset confirmation.', code: 'r.writer.WriteMessages(ctx, msg)' },
+                { from: 'node-kafka', to: 'node-notifier', packet: 'Fetch Message', file: 'main.go', step: 'Step 8: Consumer', desc: 'Notification service pulls the confirmation event.', code: 'msg, _ := r.ReadMessage(ctx)' },
+                { from: 'node-notifier', to: 'node-ses', packet: 'SES: Confirm', file: 'repositories/email_repository.go', step: 'Step 9: Security Notify', desc: 'Sending final "Password Changed" alert via AWS SES.', code: 'r.client.SendEmail(ctx, input)' }
             ],
             ratelimit: [
                 { from: 'node-client', to: 'node-redis', packet: 'Request Check', file: 'middleware/rate_limiter.go', step: 'Step 1: Middleware Limiter', desc: 'Fiber checks Redis for IP rate counts.', code: 'limiter.New(limiter.Config{Max: 100, Storage: redis})' },
                 { from: 'node-redis', to: 'node-client', packet: 'Allowed/Rejected', file: 'middleware/rate_limiter.go', step: 'Step 2: Guard Logic', desc: 'Redis tracking ensures high availability and stops spam.', code: 'LimitReached: func(c *fiber.Ctx) error { ... }' }
+            ],
+            google_oauth: [
+                { from: 'node-client', to: 'node-handler', packet: 'Login Request', file: 'routes/routes.go', step: 'Step 1: Auth Start', desc: 'User clicks "Login with Google". Request sent to /auth/google.', code: 'app.Get("/auth/google", authHandler.GoogleLogin)' },
+                { from: 'node-handler', to: 'node-cache', packet: 'Store State', file: 'handlers/auth.go', step: 'Step 2: CSRF Security', desc: 'Generate random state and store in Redis with 15m TTL.', code: 'h.CacheRepo.StoreOauthState(ctx, state, 15*time.Minute)' },
+                { from: 'node-handler', to: 'node-google', packet: 'Redirect', file: 'handlers/auth.go', step: 'Step 3: External Auth', desc: 'Redirecting user to Google Login screen with state.', code: 'return c.Redirect(config.GoogleOAuthConfig.AuthCodeURL(state))' },
+                { from: 'node-google', to: 'node-handler', packet: 'Code + State', file: 'handlers/auth.go', step: 'Step 4: Callback', desc: 'Google sends back one-time auth code and state.', code: 'isValid, _ := h.CacheRepo.VerifyOauthState(ctx, state)' },
+                { from: 'node-handler', to: 'node-google', packet: 'Token Exchange', file: 'handlers/auth.go', step: 'Step 5: Exchange', desc: 'Server swaps Code for real User Token securely.', code: 'token, _ := config.GoogleOAuthConfig.Exchange(ctx, code)' },
+                { from: 'node-handler', to: 'node-repo', packet: 'UPSERT User', file: 'handlers/auth.go', step: 'Step 6: Account Linking', desc: 'Linking Google ID to existing user or creating new one.', code: 'h.UserRepo.GetByEmail(info.Email)' },
+                { from: 'node-handler', to: 'node-client', packet: 'JWT + Cookie', file: 'handlers/auth.go', step: 'Step 7: Session Done', desc: 'Redirecting to frontend with JWT and setting Refresh Cookie.', code: 'c.Cookie(...)\nreturn c.Redirect(successURL)' },
+                { from: 'node-handler', to: 'node-event', packet: 'Event DTO', file: 'handlers/auth.go', step: 'Step 8: (||) Notify', desc: 'Auth Service pushes message to Kafka asynchronously (If New User).', code: 'go h.EventRepo.PublishUserRegistered(&userCopy)' },
+                { from: 'node-event', to: 'node-kafka', packet: 'user.events', file: 'repositories/event_repositories_imp.go', step: 'Step 9: Broker', desc: 'Kafka buffers the Google Registration event.', code: 'r.writer.WriteMessages(ctx, msg)' },
+                { from: 'node-kafka', to: 'node-notifier', packet: 'Fetch Message', file: 'main.go', step: 'Step 10: Consume', desc: 'Notification service picks up the new Google user event.', code: 'msg, _ := r.ReadMessage(ctx)' },
+                { from: 'node-notifier', to: 'node-ses', packet: 'SMTP: Welcome', file: 'aws/ses', step: 'Step 11: Delivery', desc: 'Sending "Welcome to KanjiSan" email via AWS SES.', code: 'r.client.SendEmail(ctx, input)' }
+            ],
+            notify: [
+                { from: 'node-handler', to: 'node-event', packet: 'Event DTO', file: 'handlers/auth.go', step: 'Step 1: Publish', desc: 'Auth Service pushes message to Kafka asynchronously.', code: 'go h.EventRepo.PublishUserRegistered(&user)' },
+                { from: 'node-event', to: 'node-kafka', packet: 'user.events', file: 'repositories/event_repositories_imp.go', step: 'Step 2: Broker', desc: 'Kafka holds the message for subscribers.', code: 'r.writer.WriteMessages(ctx, msg)' },
+                { from: 'node-kafka', to: 'node-notifier', packet: 'Fetch Message', file: 'main.go', step: 'Step 3: Consume', desc: 'Notification service picks up the registration event.', code: 'msg, _ := r.ReadMessage(ctx)' },
+                { from: 'node-notifier', to: 'node-ses', packet: 'SendEmail', file: 'repositories/email_repository.go', step: 'Step 4: AWS Bridge', desc: 'Service calls AWS SES API to send the actual email.', code: 'r.client.SendEmail(ctx, input)' },
+                { from: 'node-ses', to: 'node-client', packet: 'SMTP: Welcome!', file: 'aws/ses', step: 'Step 5: Delivery', desc: 'User receives the welcome email in their inbox.', code: 'Status: Sent' }
             ]
         };
 
         function drawLines() {
             const svg = document.getElementById('connector-layer');
             svg.innerHTML = '';
-            const stageCoords = document.getElementById('stage').getBoundingClientRect();
+            const canvasRect = document.getElementById('canvas').getBoundingClientRect();
 
             const pairs = [
                 ['node-client', 'node-handler'], ['node-handler', 'node-repo'],
                 ['node-handler', 'node-cache'], ['node-handler', 'node-event'],
                 ['node-repo', 'node-db'], ['node-cache', 'node-redis'],
-                ['node-event', 'node-kafka'], ['node-client', 'node-redis']
+                ['node-event', 'node-kafka'], ['node-client', 'node-redis'],
+                ['node-handler', 'node-google'], ['node-kafka', 'node-notifier'],
+                ['node-notifier', 'node-ses']
             ];
 
             pairs.forEach(p => {
-                const f = document.getElementById(p[0]).getBoundingClientRect();
-                const t = document.getElementById(p[1]).getBoundingClientRect();
+                const fNode = document.getElementById(p[0]);
+                const tNode = document.getElementById(p[1]);
+                if (!fNode || !tNode) return;
+
+                const f = fNode.getBoundingClientRect();
+                const t = tNode.getBoundingClientRect();
+
                 const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-                path.setAttribute('d', `M ${f.left + f.width / 2 - stageCoords.left} ${f.top + f.height / 2 - stageCoords.top} L ${t.left + t.width / 2 - stageCoords.left} ${t.top + t.height / 2 - stageCoords.top}`);
+
+                // Coordinates relative to the canvas transformed space
+                const x1 = (f.left + f.width / 2 - canvasRect.left) / zoomLevel;
+                const y1 = (f.top + f.height / 2 - canvasRect.top) / zoomLevel;
+                const x2 = (t.left + t.width / 2 - canvasRect.left) / zoomLevel;
+                const y2 = (t.top + t.height / 2 - canvasRect.top) / zoomLevel;
+
+                path.setAttribute('d', `M ${x1} ${y1} L ${x2} ${y2}`);
                 path.setAttribute('stroke', '#e2e8f0');
                 path.setAttribute('stroke-width', '2');
                 path.setAttribute('fill', 'none');
@@ -550,7 +721,7 @@
             const packet = document.getElementById('packet');
             const fromNode = document.getElementById(stepData.from);
             const toNode = document.getElementById(stepData.to);
-            const stageCoords = document.getElementById('stage').getBoundingClientRect();
+            const canvasRect = document.getElementById('canvas').getBoundingClientRect();
 
             document.getElementById('step-name').innerText = stepData.step;
             document.getElementById('step-desc').innerText = stepData.desc;
@@ -563,10 +734,11 @@
             const f = fromNode.getBoundingClientRect();
             const t = toNode.getBoundingClientRect();
 
-            const x1 = f.left + f.width / 2 - stageCoords.left;
-            const y1 = f.top + f.height / 2 - stageCoords.top;
-            const x2 = t.left + t.width / 2 - stageCoords.left;
-            const y2 = t.top + t.height / 2 - stageCoords.top;
+            // Coordinates relative to the canvas transformed space
+            const x1 = (f.left + f.width / 2 - canvasRect.left) / zoomLevel;
+            const y1 = (f.top + f.height / 2 - canvasRect.top) / zoomLevel;
+            const x2 = (t.left + t.width / 2 - canvasRect.left) / zoomLevel;
+            const y2 = (t.top + t.height / 2 - canvasRect.top) / zoomLevel;
 
             fromNode.classList.add('highlight');
 

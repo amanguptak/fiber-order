@@ -3,6 +3,9 @@ package main // 1. Defines this as an executable program (not a library).
 import (
 	"context" // 2. Used to manage the lifecycle of the app (Starting/Stopping).
 	"log"     // <--- Add this
+	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/joho/godotenv"
 
@@ -49,5 +52,19 @@ func main() { // 4. The Entry Point. The program starts here.
 	// handlers.Start() contains a 'for { ... }' loop.
 	// The program will PAUSE on this line and run forever until you press Ctrl+C.
 	// context.Background() is the root context for the whole app.
-	eventHandler.Start(context.Background())
+
+	// 	You don't need make(chan) because signal.NotifyContext creates the channel internally.
+
+	// What happens inside signal.NotifyContext:
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+
+	// 	You get a ctx that already has a channel inside it.
+
+	//  signal.NotifyContext creates the channel for you. You just use ctx.Done() to access it.
+	defer stop()
+	log.Println("Notification Service is starting. Press Ctrl+C to stop.")
+
+	eventHandler.Start(ctx)
+	log.Println("Graceful shutdown complete. Service stopped.")
 }

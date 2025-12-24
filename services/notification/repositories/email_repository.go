@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/amanguptak/services/notification/config"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -29,7 +30,7 @@ func NewAwsEmailRepository(cfg config.Config) EmailRepository {
 	}
 }
 
-func (r *AwsEmailRepository) SendWelcomeEmail(toEmail string, name string) error {
+func (r *AwsEmailRepository) SendWelcomeEmail(ctx context.Context, toEmail string, name string) error {
 	input := &sesv2.SendEmailInput{
 		FromEmailAddress: aws.String(r.senderEmail),
 		Destination: &types.Destination{
@@ -50,7 +51,9 @@ func (r *AwsEmailRepository) SendWelcomeEmail(toEmail string, name string) error
 			},
 		},
 	}
-	_, err := r.client.SendEmail(context.TODO(), input)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, err := r.client.SendEmail(ctx, input)
 	if err != nil {
 		log.Printf(
 			"Aws Error:%v", err)
@@ -60,7 +63,7 @@ func (r *AwsEmailRepository) SendWelcomeEmail(toEmail string, name string) error
 	return nil
 }
 
-func (r *AwsEmailRepository) SendResetLink(toEmail string, name string, link string) error {
+func (r *AwsEmailRepository) SendResetLink(ctx context.Context, toEmail string, name string, link string) error {
 	input := &sesv2.SendEmailInput{
 		FromEmailAddress: aws.String(r.senderEmail),
 		Destination: &types.Destination{
@@ -80,8 +83,9 @@ func (r *AwsEmailRepository) SendResetLink(toEmail string, name string, link str
 			},
 		},
 	}
-
-	_, err := r.client.SendEmail(context.TODO(), input)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, err := r.client.SendEmail(ctx, input)
 	if err != nil {
 		log.Printf("Aws Error sending Reset Link: %v", err)
 		return err
@@ -91,7 +95,7 @@ func (r *AwsEmailRepository) SendResetLink(toEmail string, name string, link str
 	return nil
 }
 
-func (r *AwsEmailRepository) SendPasswordChanged(toEmail string , name string)error{
+func (r *AwsEmailRepository) SendPasswordChanged(ctx context.Context, toEmail string, name string) error {
 	input := &sesv2.SendEmailInput{
 		FromEmailAddress: aws.String(r.senderEmail),
 		Destination: &types.Destination{
@@ -101,22 +105,22 @@ func (r *AwsEmailRepository) SendPasswordChanged(toEmail string , name string)er
 			Simple: &types.Message{
 				Subject: &types.Content{
 					Data: aws.String("Password changed Successfully"),
-
 				},
 				Body: &types.Body{
 					Text: &types.Content{
-						Data:aws.String(fmt.Sprintf(
-							"Hello %s,\n\nYour password was successfully changed.\nIf this wasn't you, contact support immediately.",name,
+						Data: aws.String(fmt.Sprintf(
+							"Hello %s,\n\nYour password was successfully changed.\nIf this wasn't you, contact support immediately.", name,
 						)),
 					},
 				},
 			},
 		},
 	}
-
-	_,err:= r.client.SendEmail(context.TODO(),input)
-	if err != nil{
-		log.Printf("Aws Error sending password changed alert: %v",err)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, err := r.client.SendEmail(ctx, input)
+	if err != nil {
+		log.Printf("Aws Error sending password changed alert: %v", err)
 		return err
 	}
 	// Add this before the 'return nil'

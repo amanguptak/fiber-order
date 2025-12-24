@@ -31,12 +31,6 @@ func ConnectDb() *gorm.DB {
 		os.Getenv("DB_PORT"),
 	)
 
-	// log.Printf("Connecting to Postgres with host=%s user=%s dbname=%s port=%s\n",
-	// 	getEnvOrDefault("DB_HOST", "127.0.0.1"),
-	// 	getEnvOrDefault("DB_USER", "kanjisan"),
-	// 	getEnvOrDefault("DB_NAME", "kanjigo_db"),
-	// 	getEnvOrDefault("DB_PORT", "5555"),
-	// )
 
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 

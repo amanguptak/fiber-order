@@ -37,7 +37,7 @@ func (r *KafkaEventRepository) Close() error {
 	return nil
 }
 
-func (r *KafkaEventRepository) PublishUserRegistered(user *models.User) error {
+func (r *KafkaEventRepository) PublishUserRegistered(ctx context.Context,user *models.User) error {
 	event := dtos.UserRegisteredEvent{
 		UserID: user.ID.String(),
 		Email:  user.Email,
@@ -50,7 +50,7 @@ func (r *KafkaEventRepository) PublishUserRegistered(user *models.User) error {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	err = r.writer.WriteMessages(ctx, kafka.Message{
@@ -67,7 +67,7 @@ func (r *KafkaEventRepository) PublishUserRegistered(user *models.User) error {
 	return nil
 }
 
-func (r *KafkaEventRepository) PublishForgotPassword(user *models.User, resetToken string) error {
+func (r *KafkaEventRepository) PublishForgotPassword(ctx context.Context,user *models.User, resetToken string) error {
 
 	cfg := config.LoadAppConfig()
 	frontendURL := cfg.FrontendURL
@@ -86,7 +86,7 @@ func (r *KafkaEventRepository) PublishForgotPassword(user *models.User, resetTok
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	err = r.writer.WriteMessages(ctx, kafka.Message{
@@ -104,9 +104,9 @@ func (r *KafkaEventRepository) PublishForgotPassword(user *models.User, resetTok
 	return nil
 }
 
-func (r *KafkaEventRepository) PublishPasswordReset(user *models.User) error{
+func (r *KafkaEventRepository) PublishPasswordReset(ctx context.Context,user *models.User) error{
 	
-	ctx , cancel := context.WithTimeout(context.Background(),5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	event := dtos.UserPasswordResetEvent{

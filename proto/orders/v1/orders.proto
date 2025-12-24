@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package orders.v1;
+
+
+import "google/protobuf/timestamp.proto";
+option go_package = "github.com/amanguptak/proto/orders/v1";
+
+service OrderService{
+    rpc CreateOrder (CreateOrderRequest) returns (OrderResponse);
+    rpc GetOrderStatus (GetOrderRequest) returns (OrderResponse);
+
+}
+
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  ORDER_STATUS_PENDING = 1;
+  ORDER_STATUS_PROCESSING = 2;
+  ORDER_STATUS_COMPLETED = 3;
+  ORDER_STATUS_FAILED = 4;
+}
+
+
+message Order {
+  string id = 1;
+  string user_id = 2;
+  string theme_id = 3;
+  double total_amount = 4;
+  string currency = 5;
+  OrderStatus status = 6;
+  string payment_intent_id = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message CreateOrderRequest{
+    string user_id = 1;
+    string theme_id = 2;
+    string payment_gateway = 3;
+
+}
+
+message GetOrderRequest {
+  string order_id = 1;
+}
+
+message OrderResponse {
+  Order order = 1;
+}
